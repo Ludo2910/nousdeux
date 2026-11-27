@@ -12,7 +12,7 @@
 // =====================================================================
 import ICAL from "npm:ical.js@2.2.1";
 
-const VERSION = "2.1";
+const VERSION = "2.2";
 const TZ = "Europe/Paris";
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -281,9 +281,11 @@ async function syncOne(db, link) {
     if (!text.includes("BEGIN:VCALENDAR")) throw new Error("Ce lien n'est pas un agenda iCal. Copie bien l'« adresse secrète au format iCal ».");
     const now = Date.now();
     const items = parseIcs(text, new Date(now - 14 * 864e5), new Date(now + 180 * 864e5));
+    // Agenda commun : tout reste visible et s'affiche en « Nous deux »
+    const busy = link.busy_only && !link.ics_shared;
     const rows = items.map((x) => ({
-      ...x, household_id: link.household_id, profile_id: link.profile_id,
-      title: link.busy_only ? "Occupé" : x.title, location: link.busy_only ? null : x.location,
+      ...x, household_id: link.household_id, profile_id: link.profile_id, shared: !!link.ics_shared,
+      title: busy ? "Occupé" : x.title, location: busy ? null : x.location,
     }));
     const del = await db.from("external_events").delete().eq("profile_id", link.profile_id);
     if (del.error) throw new Error(del.error.message);

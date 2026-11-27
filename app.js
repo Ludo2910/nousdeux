@@ -320,7 +320,7 @@ function makeDemoBackend() {
     functionUrl: "https://demo.supabase.co/functions/v1/" + FN_NAME,
     async pingConnector() { return true; },
     async calendarLink() {
-      db.calendar_links[db.me] ||= { profile_id: db.me, feed_token: "demo-" + db.me, ics_url: null, busy_only: false, synced_at: null, sync_error: null, event_count: null };
+      db.calendar_links[db.me] ||= { profile_id: db.me, feed_token: "demo-" + db.me, ics_url: null, busy_only: false, ics_shared: false, synced_at: null, sync_error: null, event_count: null };
       save(); return { ...db.calendar_links[db.me] };
     },
     async saveCalendarLink(patch) { Object.assign(db.calendar_links[db.me], patch); save(); },
@@ -330,7 +330,8 @@ function makeDemoBackend() {
       else if (!/^(https?|webcal):\/\//i.test(l.ics_url)) { l.sync_error = "Ce lien ne ressemble pas à une adresse web (il doit commencer par https:// ou webcal://)."; }
       else {
         const mine = db.external_events.filter((e) => e.profile_id === db.me).length;
-        if (!mine) db.external_events.push({ id: uid(), household_id: H, profile_id: db.me, uid: uid(), title: l.busy_only ? "Occupé" : "Rendez-vous perso (démo)", start_at: iso(2, 11, 0), end_at: iso(2, 12, 0), all_day: false, location: null });
+        db.external_events = db.external_events.filter((e) => e.profile_id !== db.me);
+        db.external_events.push({ id: uid(), household_id: H, profile_id: db.me, uid: "demo-ext-" + db.me, shared: !!l.ics_shared, title: l.ics_shared ? "Repas chez mamie (agenda commun)" : l.busy_only ? "Occupé" : "Rendez-vous perso (démo)", start_at: iso(2, 11, 0), end_at: iso(2, 12, 0), all_day: false, location: null });
         l.sync_error = null; l.event_count = db.external_events.filter((e) => e.profile_id === db.me).length;
       }
       l.synced_at = new Date().toISOString(); save(); emit("external_events");
@@ -517,6 +518,8 @@ const ROUTES = {
   planning: { icon: "🕒", label: "Planning", view: viewPlanning, hidden: true, parent: "agenda" },
 };
 const route = () => (ROUTES[location.hash.slice(1)] ? location.hash.slice(1) : "accueil");
+// Pages affichées en plus dans la barre latérale sur ordinateur
+const SIDE_EXTRA = ["planning", "mots", "moments", "maison", "listes", "coffre", "notifications", "reglages"];
 
 function render() {
   const r = route();
@@ -528,7 +531,9 @@ function render() {
     ${api.demo ? `<div class="demo-banner">Mode démo — vous êtes <b>${esc(S.me.display_name)}</b> · <a href="#reglages" style="color:inherit">changer</a></div>` : ""}
     <main class="screen">${html}</main>
     ${fab ? `<button class="fab" id="fab" aria-label="Ajouter">+</button>` : ""}
-    <nav class="bottom">${Object.entries(ROUTES).filter(([, v]) => !v.hidden).map(([k, v]) => `<a href="#${k}" class="${k === r || ROUTES[r].parent === k ? "on" : ""}"><span>${v.icon}</span>${v.label}${k === "plus" && (unreadNotes() || backupLate()) ? `<i class="badge">${unreadNotes() || "!"}</i>` : ""}</a>`).join("")}</nav>`;
+    <nav class="bottom"><div class="side-brand"><img src="${asset("icons/icon-192.png")}" alt=""><b>Nous<span>Deux</span></b></div>${Object.entries(ROUTES).filter(([, v]) => !v.hidden).map(([k, v]) => `<a href="#${k}" class="${k === r || (ROUTES[r].parent === k && !SIDE_EXTRA.includes(r)) ? "on" : ""}"><span>${v.icon}</span>${v.label}${k === "plus" && (unreadNotes() || backupLate()) ? `<i class="badge">${unreadNotes() || "!"}</i>` : ""}</a>`).join("")}
+      <div class="side-sep">Raccourcis</div>${SIDE_EXTRA.map((k) => `<a href="#${k}" class="side-only ${k === r ? "on" : ""}"><span>${ROUTES[k].icon}</span>${ROUTES[k].label}${k === "mots" && unreadNotes() ? `<i class="badge">${unreadNotes()}</i>` : ""}</a>`).join("")}
+      <div class="side-me"><span class="dot" style="background:${esc(S.me.color)}"></span>${esc(S.me.display_name)}${S.partner ? ` &amp; ${esc(S.partner.display_name)}` : ""}</div></nav>`;
   if (fab) $("#fab").onclick = fab;
   mount?.($("#app"));
   window.scrollTo(0, keepScroll ? y : 0);
@@ -543,7 +548,11 @@ const allEvents = () => {
     const dt = new Date(y, d.month - 1, Math.min(d.day, new Date(y, d.month, 0).getDate()), 8, 0);
     sd.push({ id: "sd-" + d.id + y, sd: true, title: `${SD_ICON[d.kind] || "⭐"} ${d.title}${d.year && d.kind !== "fete" ? ` (${y - d.year} ans)` : ""}`, start_at: dt.toISOString(), all_day: true, owner_id: null });
   }
-  return S.events.concat((S.external_events || []).map((x) => ({ ...x, ext: true, owner_id: x.profile_id })), sd);
+  // Agenda commun (ex. un Google Agenda partagé) : affiché en « Nous deux », une seule fois même si vous l'avez branché tous les deux
+  const seen = new Set();
+  const ext = (S.external_events || []).filter((x) => !x.shared || (!seen.has(x.uid + x.start_at) && seen.add(x.uid + x.start_at)))
+    .map((x) => ({ ...x, ext: true, owner_id: x.shared ? null : x.profile_id }));
+  return S.events.concat(ext, sd);
 };
 function eventRow(ev, showDate = false) {
   const d = new Date(ev.start_at);
@@ -554,11 +563,12 @@ function eventRow(ev, showDate = false) {
     <div class="main"><div class="title">${esc(ev.title)}</div><div class="meta">Date importante</div></div></a>`;
   }
   if (ev.ext) {
-    return `<div class="row ext" data-ext="${esc(personName(ev.owner_id))}">
+    const from = ev.shared ? "💞 Agenda commun" : `🔒 Agenda perso de ${esc(personName(ev.owner_id))}`;
+    return `<div class="row ext" data-ext="${ev.shared ? "commun" : esc(personName(ev.owner_id))}">
     <div class="bar ext" style="border-color:${esc(personColor(ev.owner_id))}"></div>
     <div class="time">${showDate ? esc(relDay(d)) : time}</div>
     <div class="main"><div class="title">${esc(ev.title)}</div>
-      <div class="meta">${showDate && !ev.all_day ? time + " · " : ""}🔒 Agenda perso de ${esc(personName(ev.owner_id))}${ev.location ? " · 📍 " + esc(ev.location) : ""}</div></div>
+      <div class="meta">${showDate && !ev.all_day ? time + " · " : ""}${from}${ev.location ? " · 📍 " + esc(ev.location) : ""}</div></div>
   </div>`;
   }
   return `<div class="row" data-ev="${ev.id}">
@@ -582,7 +592,7 @@ function taskRow(t) {
 }
 function bindRows(root) {
   $$("[data-ev]", root).forEach((el) => (el.onclick = () => eventSheet(S.events.find((e) => e.id === el.dataset.ev))));
-  $$("[data-ext]", root).forEach((el) => (el.onclick = () => toast(`🔒 Cet événement vient de l'agenda perso de ${el.dataset.ext}.\nPour le modifier, passe par Google Agenda ou le Calendrier de l'iPhone.`, "", 3500)));
+  $$("[data-ext]", root).forEach((el) => (el.onclick = () => toast(el.dataset.ext === "commun" ? "💞 Cet événement vient de votre agenda commun (Google).\nPour le modifier, passe par Google Agenda." : `🔒 Cet événement vient de l'agenda perso de ${el.dataset.ext}.\nPour le modifier, passe par Google Agenda ou le Calendrier de l'iPhone.`, "", 3500)));
   $$("[data-edit]", root).forEach((el) => (el.onclick = () => taskSheet(S.tasks.find((t) => t.id === el.dataset.edit))));
   $$("[data-toggle]", root).forEach((el) => (el.onclick = () => toggleTask(S.tasks.find((t) => t.id === el.dataset.toggle))));
   $$("[data-nudge]", root).forEach((el) => (el.onclick = () => safe(() => api.rpc("nudge_task", { p_task: el.dataset.nudge }), api.demo ? null : "👋 Rappel envoyé !")));
@@ -683,7 +693,7 @@ function viewHome() {
     <div class="top"><div><h1>${hello} ${esc(S.me.display_name)} 👋</h1><div class="sub">${esc(fmtDay.format(now))}</div></div>
       <div class="top-actions"><a class="icon-btn" href="#recherche" title="Rechercher" aria-label="Rechercher">🔎</a><button class="icon-btn" id="customize" title="Personnaliser l'accueil" aria-label="Personnaliser l'accueil">✏️</button></div></div>
     ${blockPushInvite()}
-    ${body || `<div class="card"><div class="empty">Ton accueil est vide. Touche ✏️ pour choisir ce que tu veux voir.</div></div>`}
+    <div class="home-grid">${body || `<div class="card"><div class="empty">Ton accueil est vide. Touche ✏️ pour choisir ce que tu veux voir.</div></div>`}</div>
     ${!S.partner ? `<div class="card"><h2>💌 Invite ton/ta partenaire</h2><div class="hint">Donne-lui ce code pour rejoindre votre foyer :</div><div class="code" style="margin-top:8px">${esc(S.household?.invite_code || "")}</div></div>` : ""}`;
   return {
     html, mount(root) {
@@ -757,6 +767,7 @@ function viewAgenda() {
   const html = `
     <div class="top"><h1>Agenda</h1><button class="icon-btn" id="today" title="Aujourd'hui">📍</button></div>
     <div class="chips"><a class="chip-link on" href="#agenda">📅 Calendrier</a><a class="chip-link" href="#planning">🕒 Planning</a></div>
+    <div class="agenda-split"><div class="agenda-month">
     <div class="card">
       <div class="cal-head"><button class="icon-btn" id="prev">‹</button><h2>${esc(fmtMonth.format(m))}</h2><button class="icon-btn" id="next">›</button></div>
       <div class="cal">
@@ -766,15 +777,17 @@ function viewAgenda() {
           const colors = [...new Set(evs.map((e) => personColor(e.owner_id)))].slice(0, 3);
           if ((tasksByDay[ymd(d)] || []).length && colors.length < 3) colors.push("var(--muted)");
           return `<button class="day ${d.getMonth() !== m.getMonth() ? "out" : ""} ${sameDay(d, today) ? "today" : ""} ${sameDay(d, sel) ? "sel" : ""}" data-day="${ymd(d)}">
-            ${d.getDate()}<span class="dots">${colors.map((c) => `<span class="dot" style="background:${esc(c)}"></span>`).join("")}</span></button>`;
+            ${d.getDate()}<span class="dots">${colors.map((c) => `<span class="dot" style="background:${esc(c)}"></span>`).join("")}</span>
+            <span class="cell-evs">${evs.slice().sort((a, b) => (b.all_day - a.all_day) || a.start_at.localeCompare(b.start_at)).slice(0, 3).map((e) => `<i style="--c:${esc(personColor(e.owner_id))}">${e.all_day ? "" : hm(new Date(e.start_at)) + " "}${esc(e.title)}</i>`).join("")}${evs.length > 3 ? `<i class="more">+${evs.length - 3}</i>` : ""}</span></button>`;
         }).join("")}
       </div>
     </div>
+    </div><div class="agenda-day">
     <div class="group-title">${esc(fmtDay.format(sel))}</div>
     <div class="card">
       ${selEvents.length ? selEvents.map((e) => eventRow(e)).join("") : `<div class="empty">Aucun événement ce jour-là.</div>`}
       ${selTasks.length ? `<div class="group-title" style="margin-top:10px">Tâches à faire</div>${selTasks.map(taskRow).join("")}` : ""}
-    </div>
+    </div></div></div>
     <div class="hint" style="text-align:center">
       <span class="dot" style="background:${esc(S.me.color)}"></span> ${esc(S.me.display_name)}
       ${S.partner ? `&nbsp; <span class="dot" style="background:${esc(S.partner.color)}"></span> ${esc(S.partner.display_name)}` : ""}
@@ -2288,7 +2301,8 @@ function blockSheet(b, ctx = {}) {
 /* Vue : Connecter Google Agenda / Calendrier Apple (tuto)             */
 /* ------------------------------------------------------------------ */
 const IS_IOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-S.cal = { loaded: false, loading: false, link: null, connector: null, platform: IS_IOS ? "ios" : "android" };
+const IS_MAC = /Macintosh/.test(navigator.userAgent) && !IS_IOS;
+S.cal = { loaded: false, loading: false, link: null, connector: null, platform: IS_IOS || IS_MAC ? "ios" : "android" };
 
 function ago(iso) {
   if (!iso) return "";
@@ -2354,12 +2368,18 @@ function viewCalendars() {
           <li>Ouvre l'app <b>Calendrier</b> → <b>Calendriers</b> (en bas de l'écran) → <b>Ajouter un calendrier</b> → <b>Ajouter un calendrier avec abonnement</b>.</li>
           <li>Colle le lien → <b>Rechercher</b> → <b>Ajouter</b>.</li>
         </ol></details>
+      <details><summary>💻 Sur un Mac</summary>
+        <ol class="steps">
+          <li>Copie ton lien personnel : ${copyBtn(webcal)}</li>
+          <li>Ouvre l'app <b>Calendrier</b> du Mac → menu <b>Fichier</b> → <b>Nouvel abonnement à un calendrier…</b></li>
+          <li>Colle le lien → <b>S'abonner</b>. Choisis <b>iCloud</b> comme emplacement : il apparaîtra aussi sur l'iPhone.</li>
+        </ol></details>
       <p class="hint">🔄 L'iPhone actualise lui-même ce calendrier régulièrement. Pour forcer : dans Calendrier → <b>Calendriers</b>, tire la liste vers le bas.</p>`
     : `
       <ol class="steps">
         <li><b>Touche le bouton ci-dessous.</b> Google Agenda s'ouvre (version web) et demande « Ajouter l'agenda ? » : touche <b>Ajouter</b>. Vérifie en haut que c'est bien ton compte Google.
           <a class="btn big" ${ready ? `href="${esc(gcal)}" target="_blank" rel="noopener"` : ""} data-need>➕ Ajouter à Google Agenda</a></li>
-        <li>Sur ton téléphone, ouvre l'appli <b>Google Agenda</b> → menu <b>☰</b> → <b>⚙️ Paramètres</b> → touche <b>« NousDeux »</b> → active <b>« Synchroniser »</b>.</li>
+        <li>📱 Astuce : si tu es sur téléphone et que rien ne se passe, fais l'étape 1 <b>depuis un ordinateur</b> (même compte Google), c'est plus fiable. Puis, sur ton téléphone, ouvre l'appli <b>Google Agenda</b> → menu <b>☰</b> → <b>⚙️ Paramètres</b> → touche <b>« NousDeux »</b> → active <b>« Synchroniser »</b>.</li>
         <li>Un agenda <b>« NousDeux »</b> apparaît dans ton Google Agenda. 🎉</li>
       </ol>
       <details><summary>Le bouton ne marche pas ? Méthode manuelle (sur ordinateur)</summary>
@@ -2416,7 +2436,8 @@ function viewCalendars() {
       ${partB}
       <label class="f">Lien de mon agenda</label>
       <input id="ics" type="url" inputmode="url" autocomplete="off" placeholder="${ios ? "webcal://p00-caldav.icloud.com/…" : "https://calendar.google.com/calendar/ical/…/basic.ics"}" value="${esc(link?.ics_url || "")}">
-      <div class="switch"><span>Ne montrer que « Occupé » à ${esc(other)}<br><small class="hint">Les titres de tes rendez-vous restent privés.</small></span><input type="checkbox" id="busy" ${link?.busy_only ? "checked" : ""}></div>
+      <div class="switch"><span>💞 C'est un agenda commun à nous deux<br><small class="hint">Par exemple un Google Agenda que vous remplissez tous les deux : ses événements apparaissent en « Nous deux », visibles en entier par vous deux, et pas comme les tiens. Si vous le branchez chacun, il ne s'affiche qu'une fois.</small></span><input type="checkbox" id="shared" ${link?.ics_shared ? "checked" : ""}></div>
+      <div class="switch" id="busy-row" ${link?.ics_shared ? 'style="opacity:.45"' : ""}><span>Ne montrer que « Occupé » à ${esc(other)}<br><small class="hint">Les titres de tes rendez-vous restent privés.</small></span><input type="checkbox" id="busy" ${link?.busy_only ? "checked" : ""} ${link?.ics_shared ? "disabled" : ""}></div>
       ${status}
       <button class="btn" id="save-ics" ${!ready ? "disabled" : ""}>Enregistrer et importer</button>
       ${link?.ics_url ? `<button class="btn ghost" id="resync">🔄 Réimporter maintenant</button><button class="btn danger" id="unlink">Déconnecter mon agenda</button>` : ""}
@@ -2451,10 +2472,16 @@ function viewCalendars() {
         const v = $("#ics", root).value.trim();
         if (!/^(https?|webcal):\/\//i.test(v)) return toast("⚠️ Colle un lien qui commence par https:// ou webcal://");
         e.target.disabled = true; e.target.textContent = "Import en cours…";
-        await safe(() => api.saveCalendarLink({ ics_url: v, busy_only: $("#busy", root).checked, synced_at: null, sync_error: null }));
-        C.link = { ...C.link, ics_url: v, busy_only: $("#busy", root).checked, synced_at: null };
+        const sh = $("#shared", root).checked, busy = !sh && $("#busy", root).checked;
+        await safe(() => api.saveCalendarLink({ ics_url: v, busy_only: busy, ics_shared: sh, synced_at: null, sync_error: null }));
+        C.link = { ...C.link, ics_url: v, busy_only: busy, ics_shared: sh, synced_at: null };
         await doSync();
       });
+      $("#shared", root).onchange = async (e) => {
+        const sh = e.target.checked;
+        $("#busy", root).disabled = sh; $("#busy-row", root).style.opacity = sh ? ".45" : "";
+        if (C.link?.ics_url) { await safe(() => api.saveCalendarLink({ ics_shared: sh, busy_only: sh ? false : C.link.busy_only })); C.link.ics_shared = sh; if (sh) C.link.busy_only = false; await doSync(sh ? "💞 Agenda commun : affiché en « Nous deux »" : "Réglage enregistré ✅"); }
+      };
       $("#busy", root).onchange = async (e) => { if (C.link?.ics_url) { await safe(() => api.saveCalendarLink({ busy_only: e.target.checked })); C.link.busy_only = e.target.checked; await doSync("Réglage enregistré ✅"); } };
       $("#resync", root)?.addEventListener("click", () => doSync());
       $("#unlink", root)?.addEventListener("click", async () => {
@@ -2782,7 +2809,7 @@ function viewSettings() {
         : "Dans <b>Chrome</b> : menu <b>⋮</b> → « Ajouter à l'écran d'accueil » / « Installer l'application »."}</div>
       ${deferredInstall ? `<button class="btn" id="install">Installer maintenant</button>` : ""}</div>
     ${api.demo ? "" : `<button class="btn danger" id="logout">Se déconnecter</button>`}
-    <div class="hint" style="text-align:center;margin-top:20px">NousDeux · version 2.1 · mise à jour automatique</div>`;
+    <div class="hint" style="text-align:center;margin-top:20px">NousDeux · version 2.2 · mise à jour automatique</div>`;
   return {
     html, mount(root) {
       $$("[data-theme]", root).forEach((b) => (b.onclick = () => { store.set(THEME_KEY, b.dataset.theme); applyTheme(b.dataset.theme); render(); toast(b.dataset.theme === "light" ? "☀️ Mode clair" : b.dataset.theme === "dark" ? "🌙 Mode sombre" : "🌗 Automatique"); }));
@@ -2928,7 +2955,7 @@ window.NousDeux = { S, get api() { return api; } }; // pratique pour déboguer
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "2.1.0";
+const APP_VERSION = "2.2.0";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;
