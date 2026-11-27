@@ -45,6 +45,14 @@ function relDay(d) {
   if (diff > 1 && diff < 7) return fmtShort.format(d).split(" ")[0].replace(".", "");
   return fmtShort.format(d);
 }
+// Jour sur deux lignes dans les listes : « dim. » puis « 29 nov. » (ou « Demain » puis « 28 nov. »)
+const fmtDayMonth = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short" });
+const fmtWeekday = new Intl.DateTimeFormat("fr-FR", { weekday: "short" });
+function dayStamp(d) {
+  const diff = Math.round((startOfDay(d) - startOfDay(new Date())) / 86400000);
+  const top = diff === 0 ? "Auj." : diff === 1 ? "Demain" : diff === -1 ? "Hier" : fmtWeekday.format(d);
+  return `<span class="stamp"><b>${esc(top)}</b><small>${esc(fmtDayMonth.format(d))}</small></span>`;
+}
 function dueLabel(iso) {
   if (!iso) return "";
   const d = new Date(iso);
@@ -561,21 +569,21 @@ function eventRow(ev, showDate = false) {
   const time = ev.all_day ? "Journée" : hm(d);
   if (ev.sd) {
     return `<a class="row" href="#moments" style="color:inherit;text-decoration:none">
-    <div class="bar" style="background:#ffb020"></div><div class="time">${showDate ? esc(relDay(d)) : "Journée"}</div>
+    <div class="bar" style="background:#ffb020"></div><div class="time${showDate ? " has-stamp" : ""}">${showDate ? dayStamp(d) : "Journée"}</div>
     <div class="main"><div class="title">${esc(ev.title)}</div><div class="meta">Date importante</div></div></a>`;
   }
   if (ev.ext) {
     const from = ev.shared ? "💞 Agenda commun" : `🔒 Agenda perso de ${esc(personName(ev.owner_id))}`;
     return `<div class="row ext" data-ext="${ev.shared ? "commun" : esc(personName(ev.owner_id))}">
     <div class="bar ext" style="border-color:${esc(personColor(ev.owner_id))}"></div>
-    <div class="time">${showDate ? esc(relDay(d)) : time}</div>
+    <div class="time${showDate ? " has-stamp" : ""}">${showDate ? dayStamp(d) : time}</div>
     <div class="main"><div class="title">${esc(ev.title)}</div>
       <div class="meta">${showDate && !ev.all_day ? time + " · " : ""}${from}${ev.location ? " · 📍 " + esc(ev.location) : ""}</div></div>
   </div>`;
   }
   return `<div class="row" data-ev="${ev.id}">
     <div class="bar" style="background:${esc(personColor(ev.owner_id))}"></div>
-    <div class="time">${showDate ? esc(relDay(d)) : time}</div>
+    <div class="time${showDate ? " has-stamp" : ""}">${showDate ? dayStamp(d) : time}</div>
     <div class="main"><div class="title">${esc(ev.title)}</div>
       <div class="meta">${showDate && !ev.all_day ? time + " · " : ""}${esc(personName(ev.owner_id))}${ev.location ? " · 📍 " + esc(ev.location) : ""}${ev.remind_minutes != null ? " · ⏰" : ""}</div></div>
   </div>`;
@@ -3025,7 +3033,7 @@ window.NousDeux = { S, get api() { return api; } }; // pratique pour déboguer
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "2.3.0";
+const APP_VERSION = "2.3.1";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;
