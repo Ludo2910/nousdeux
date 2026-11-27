@@ -1,0 +1,82 @@
+{
+  "name": "NousDeux — notre organisation",
+  "short_name": "NousDeux",
+  "description": "Agenda commun, tâches et courses à deux.",
+  "lang": "fr",
+  "start_url": "./#accueil",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f4f5fb",
+  "theme_color": "#6a74fb",
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Courses",
+      "short_name": "Courses",
+      "url": "./#courses",
+      "icons": [
+        {
+          "src": "icons/raccourci-courses.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Petit mot",
+      "short_name": "Petit mot",
+      "url": "./#mots",
+      "icons": [
+        {
+          "src": "icons/raccourci-mots.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Tâches",
+      "short_name": "Tâches",
+      "url": "./#taches",
+      "icons": [
+        {
+          "src": "icons/raccourci-taches.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Agenda",
+      "short_name": "Agenda",
+      "url": "./#agenda",
+      "icons": [
+        {
+          "src": "icons/raccourci-agenda.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ]
+}

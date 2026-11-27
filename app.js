@@ -1,0 +1,2962 @@
+/* =====================================================================
+   NousDeux — application d'organisation à deux
+   Agenda commun · Tâches · Courses · Notifications ntfy
+   ===================================================================== */
+(() => {
+"use strict";
+
+const CFG = window.NOUSDEUX_CONFIG || {};
+const DEMO = !(CFG.supabaseUrl && CFG.supabaseKey);
+const BOTH_COLOR = "#9b6bff";
+const COLORS = ["#4f7cff", "#ff5f8f", "#2fb67c", "#ff9f1c", "#9b6bff", "#00b5d8", "#e5484d", "#6b7086"];
+const TABLES = ["events", "tasks", "shopping_lists", "shopping_items", "external_events", "vault_items", "wishes", "special_dates", "love_notes", "checklists", "checklist_items", "activity", "schedule_blocks"];
+const FN_NAME = "nousdeux-agenda";
+
+/* ------------------------------------------------------------------ */
+/* Utilitaires                                                         */
+/* ------------------------------------------------------------------ */
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : "id-" + Math.random().toString(36).slice(2) + Date.now());
+const pad = (n) => String(n).padStart(2, "0");
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* stockage indisponible */ } },
+  del(k) { try { localStorage.removeItem(k); } catch { /* rien */ } },
+};
+
+const fmtDay = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long" });
+const fmtShort = new Intl.DateTimeFormat("fr-FR", { weekday: "short", day: "numeric", month: "short" });
+const fmtMonth = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric" });
+const startOfDay = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
+const sameDay = (a, b) => startOfDay(a).getTime() === startOfDay(b).getTime();
+const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const hm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const fromInputs = (date, time) => { if (!date) return null; const [y, m, d] = date.split("-").map(Number); const [h, mi] = (time || "23:59").split(":").map(Number); return new Date(y, m - 1, d, h, mi).toISOString(); };
+const hasTime = (iso) => iso && hm(new Date(iso)) !== "23:59";
+
+function relDay(d) {
+  const diff = Math.round((startOfDay(d) - startOfDay(new Date())) / 86400000);
+  if (diff === 0) return "Aujourd'hui";
+  if (diff === 1) return "Demain";
+  if (diff === -1) return "Hier";
+  if (diff > 1 && diff < 7) return fmtShort.format(d).split(" ")[0].replace(".", "");
+  return fmtShort.format(d);
+}
+function dueLabel(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return relDay(d) + (hasTime(iso) ? " " + hm(d) : "");
+}
+function nextDue(iso, rec, every = 1) {
+  const base = iso ? new Date(iso) : new Date();
+  const now = new Date();
+  let d = new Date(base);
+  const n = Math.max(1, Number(every) || 1);
+  const step = () => {
+    if (rec === "daily") d.setDate(d.getDate() + n);
+    else if (rec === "weekly") d.setDate(d.getDate() + 7 * n);
+    else if (rec === "monthly") d.setMonth(d.getMonth() + n);
+    else if (rec === "yearly") d.setFullYear(d.getFullYear() + n);
+  };
+  step();
+  while (d < startOfDay(now)) step();
+  return d.toISOString();
+}
+const REC_LABEL = { none: "Jamais", daily: "Chaque jour", weekly: "Chaque semaine", monthly: "Chaque mois", yearly: "Chaque année" };
+const REC_UNIT = { daily: ["jour", "jours"], weekly: ["semaine", "semaines"], monthly: ["mois", "mois"], yearly: ["an", "ans"] };
+function recLabel(rec, n) {
+  n = Number(n) || 1;
+  if (!rec || rec === "none") return "";
+  if (n === 1) return REC_LABEL[rec];
+  return `Tous les ${n} ${REC_UNIT[rec][1]}`;
+}
+
+/* Rayons et détection automatique */
+const RAYONS = [
+  ["🥦 Fruits & légumes", "pomme poire banane orange citron fraise raisin tomate salade carotte courgette poivron oignon ail pomme de terre patate champignon concombre avocat légume fruit kiwi melon brocoli chou épinard haricot poireau herbe persil basilic"],
+  ["🥖 Boulangerie", "pain baguette croissant brioche viennoiserie pain de mie biscotte"],
+  ["🥩 Viande & poisson", "poulet boeuf bœuf porc jambon steak viande poisson saumon thon crevette lardon saucisse dinde veau agneau cabillaud"],
+  ["🧀 Frais & crèmerie", "lait beurre yaourt yogourt fromage crème oeuf œuf oeufs œufs emmental mozzarella comté chèvre skyr margarine"],
+  ["🍝 Épicerie", "pâte pates pâtes riz farine sucre sel poivre huile vinaigre café thé chocolat biscuit céréale confiture miel conserve sauce épice moutarde ketchup mayonnaise semoule lentille"],
+  ["❄️ Surgelés", "surgelé glace pizza frites"],
+  ["🥤 Boissons", "eau jus soda coca bière vin sirop"],
+  ["🧴 Hygiène & beauté", "shampoing gel douche savon dentifrice brosse déodorant coton rasoir mouchoir papier toilette"],
+  ["🧽 Entretien", "lessive liquide vaisselle éponge sac poubelle javel nettoyant essuie-tout adoucissant"],
+  ["👶 Bébé & animaux", "couche lingette croquette pâtée litière"],
+  ["📦 Autre", ""],
+];
+const RAYON_NAMES = RAYONS.map((r) => r[0]);
+function guessRayon(name) {
+  const n = " " + name.toLowerCase() + " ";
+  for (const [ray, words] of RAYONS) {
+    for (const w of words.split(" ").filter(Boolean)) {
+      if (n.includes(" " + w) || n.includes(w + " ")) return ray;
+    }
+  }
+  return "📦 Autre";
+}
+function parseItem(text) {
+  const t = text.trim();
+  const m = t.match(/^(\d+(?:[.,]\d+)?\s*(?:kg|g|l|cl|ml|x|paquets?|boîtes?|bouteilles?|pots?|sachets?)?)\s+(?:de\s+|d')?(.+)$/i);
+  const cap = (x) => x.charAt(0).toUpperCase() + x.slice(1);
+  if (m) return { qty: m[1].trim(), name: cap(m[2].trim()) };
+  return { qty: null, name: cap(t) };
+}
+
+/* ------------------------------------------------------------------ */
+/* Couche de données : Supabase (réel) ou localStorage (démo)          */
+/* ------------------------------------------------------------------ */
+const listeners = new Set();
+const emit = (table) => listeners.forEach((fn) => fn(table));
+
+function makeDemoBackend() {
+  const KEY = "nousdeux-demo-v1";
+  const H = "demo-foyer";
+  const A = "demo-ludovic", B = "demo-elle";
+  const iso = (dayOffset, h, m = 0) => { const d = addDays(new Date(), dayOffset); d.setHours(h, m, 0, 0); return d.toISOString(); };
+  function seed() {
+    const L1 = uid(), L2 = uid(), L3 = uid();
+    const item = (list, name, qty, checked = false, by = B) => ({ id: uid(), household_id: H, list_id: list, name, qty, category: guessRayon(name), checked, created_by: by, created_at: new Date().toISOString() });
+    return {
+      me: A,
+      households: [{ id: H, name: "Chez nous", invite_code: "DEMO42" }],
+      profiles: [
+        { id: A, household_id: H, display_name: "Ludovic", color: "#4f7cff", ntfy_topic: "nousdeux-demo-ludovic", morning_digest: true },
+        { id: B, household_id: H, display_name: "Elle", color: "#ff5f8f", ntfy_topic: "nousdeux-demo-elle", morning_digest: true },
+      ],
+      events: [
+        { id: uid(), household_id: H, title: "Rendez-vous banque (prêt maison)", start_at: iso(0, 17, 30), end_at: iso(0, 18, 30), all_day: false, owner_id: null, location: "Crédit Agricole", notes: "", remind_minutes: 60, created_by: A },
+        { id: uid(), household_id: H, title: "Dentiste", start_at: iso(1, 9, 15), end_at: null, all_day: false, owner_id: B, location: "", notes: "", remind_minutes: 30, created_by: B },
+        { id: uid(), household_id: H, title: "Repas chez les parents", start_at: iso(2, 12, 0), end_at: null, all_day: false, owner_id: null, location: "", notes: "Apporter le dessert", remind_minutes: null, created_by: B },
+        { id: uid(), household_id: H, title: "Conseil de classe 3A", start_at: iso(4, 18, 0), end_at: null, all_day: false, owner_id: A, location: "Collège", notes: "", remind_minutes: 60, created_by: A },
+        { id: uid(), household_id: H, title: "Week-end à la mer", start_at: iso(8, 0, 0), end_at: null, all_day: true, owner_id: null, location: "Saint-Hilaire-de-Riez", notes: "", remind_minutes: null, created_by: A },
+      ],
+      tasks: [
+        { id: uid(), household_id: H, title: "Sortir les poubelles", notes: "", assignee_id: A, due_at: iso(0, 20, 0), priority: 1, recurrence: "weekly", done: false, created_by: B },
+        { id: uid(), household_id: H, title: "Appeler le notaire", notes: "Pour le compromis", assignee_id: B, due_at: iso(-1, 23, 59), priority: 2, recurrence: "none", done: false, created_by: A },
+        { id: uid(), household_id: H, title: "Choisir le carrelage de la salle de bain", notes: "", assignee_id: null, due_at: iso(3, 23, 59), priority: 1, recurrence: "none", done: false, created_by: A },
+        { id: uid(), household_id: H, title: "Payer la cantine", notes: "", assignee_id: A, due_at: null, priority: 0, recurrence: "none", done: false, created_by: B },
+        { id: uid(), household_id: H, title: "Réserver le restaurant", notes: "", assignee_id: B, due_at: null, priority: 1, recurrence: "none", done: true, done_at: new Date().toISOString(), created_by: A },
+      ],
+      shopping_lists: [
+        { id: L1, household_id: H, name: "Supermarché", icon: "🛒", position: 0 },
+        { id: L2, household_id: H, name: "Bricolage", icon: "🔧", position: 1 },
+        { id: L3, household_id: H, name: "Pharmacie", icon: "💊", position: 2 },
+      ],
+      shopping_items: [
+        item(L1, "Lait", "2 L"), item(L1, "Baguette", "2", false, A), item(L1, "Tomates", "1 kg"), item(L1, "Yaourts", null),
+        item(L1, "Café", null, true, A), item(L1, "Lessive", null), item(L1, "Poulet", null, false, A),
+        item(L2, "Vis à bois 4x40", "1 boîte", false, A), item(L2, "Joint silicone", null, false, A),
+        item(L3, "Doliprane", null),
+      ],
+      external_events: demoExternal(),
+      calendar_links: {},
+      ...demoV12(),
+    };
+  }
+  function demoExternal() {
+    const ext = (who, title, d, h, m, dur, loc) => ({ id: uid(), household_id: H, profile_id: who, uid: uid(), title, start_at: iso(d, h, m), end_at: iso(d, h + dur, m), all_day: false, location: loc || null });
+    return [
+      ext(B, "Yoga", 0, 19, 0, 1, "Salle des fêtes"),
+      ext(A, "Entraînement foot", 1, 18, 30, 2, "Stade"),
+      ext(B, "Réunion d'équipe", 3, 14, 0, 1),
+      ext(A, "Contrôle technique voiture", 5, 10, 0, 1, "Garage"),
+    ];
+  }
+  function demoV12() {
+    const today = new Date();
+    const inDays = (n) => addDays(today, n);
+    const dt = (n) => ymd(inDays(n));
+    return {
+      vault_items: [
+        { id: uid(), household_id: H, category: "wifi", title: "Wifi maison", content: "Réseau : Livebox-NousDeux\nMot de passe : soleil-vendee-2026", expires_on: null, remind_days: 30, created_by: A },
+        { id: uid(), household_id: H, category: "contact", title: "Plombier — M. Durand", content: "06 12 34 56 78\nIntervient le samedi matin", expires_on: null, remind_days: 30, created_by: B },
+        { id: uid(), household_id: H, category: "document", title: "Carte d'identité de Ludovic", content: "À renouveler en mairie (prendre RDV)", expires_on: dt(25), remind_days: 30, created_by: A },
+        { id: uid(), household_id: H, category: "contrat", title: "Assurance habitation", content: "MAIF — échéance annuelle", expires_on: dt(80), remind_days: 30, created_by: B },
+        { id: uid(), household_id: H, category: "garantie", title: "Lave-linge (garantie 2 ans)", content: "Acheté chez Boulanger, facture dans le classeur bleu", expires_on: dt(200), remind_days: 30, created_by: A },
+      ],
+      wishes: [
+        { id: uid(), household_id: H, kind: "resto", title: "Le Bistrot du port", notes: "Réserver une table en terrasse", link: null, done: false, private_to: null, created_by: B },
+        { id: uid(), household_id: H, kind: "weekend", title: "Week-end à l'île d'Yeu", notes: "", link: null, done: false, private_to: null, created_by: A },
+        { id: uid(), household_id: H, kind: "film", title: "Le film dont tout le monde parle", notes: "", link: null, done: false, private_to: null, created_by: B },
+        { id: uid(), household_id: H, kind: "sortie", title: "Balade vélo sur la côte", notes: "Sion → Saint-Gilles", link: null, done: true, private_to: null, created_by: A },
+        { id: uid(), household_id: H, kind: "cadeau", title: "Bracelet qu'elle a regardé en vitrine", notes: "Bijouterie rue principale", link: null, done: false, private_to: A, created_by: A },
+      ],
+      special_dates: [
+        { id: uid(), household_id: H, kind: "anniv", title: "Anniversaire d'Elle", month: inDays(9).getMonth() + 1, day: inDays(9).getDate(), year: 1995, remind_days: 7, only_me: true, created_by: A },
+        { id: uid(), household_id: H, kind: "mariage", title: "Anniversaire de mariage", month: 6, day: 14, year: 2022, remind_days: 14, only_me: false, created_by: B },
+        { id: uid(), household_id: H, kind: "fete", title: "Saint-Valentin", month: 2, day: 14, year: null, remind_days: 7, only_me: false, created_by: A },
+        { id: uid(), household_id: H, kind: "anniv", title: "Anniversaire de Ludovic", month: 11, day: 3, year: 1996, remind_days: 7, only_me: false, created_by: B },
+      ],
+      love_notes: [
+        { id: uid(), household_id: H, from_id: B, body: "Pense à prendre le pain en rentrant 🥖 Et bonne journée ❤️", color: "#ffe58f", read_at: null, created_at: new Date(Date.now() - 3600e3).toISOString() },
+        { id: uid(), household_id: H, from_id: A, body: "Merci pour le repas d'hier soir, c'était top 😋", color: "#b7eb8f", read_at: new Date().toISOString(), created_at: new Date(Date.now() - 26 * 3600e3).toISOString() },
+      ],
+    };
+  }
+  let db = store.get(KEY, null) || seed();
+  db.external_events ||= demoExternal();
+  db.calendar_links ||= {};
+  { const v = demoV12(); for (const k of Object.keys(v)) db[k] ||= v[k]; }
+  if (!db.activity) {
+    const hAgo = (h) => new Date(Date.now() - h * 3600e3).toISOString();
+    db.activity = [
+      { id: uid(), household_id: H, actor_id: B, icon: "🛒", text: "a ajouté « Tomates » aux courses", created_at: hAgo(2) },
+      { id: uid(), household_id: H, actor_id: B, icon: "💌", text: "a écrit un petit mot", created_at: hAgo(1) },
+      { id: uid(), household_id: H, actor_id: A, icon: "✅", text: "a terminé « Réserver le restaurant »", created_at: hAgo(5) },
+      { id: uid(), household_id: H, actor_id: B, icon: "🚗", text: "a envoyé : « Je pars, j'arrive vers 18h10 »", created_at: hAgo(20) },
+      { id: uid(), household_id: H, actor_id: B, icon: "📅", text: "a ajouté « Dentiste » à l'agenda", created_at: hAgo(26) },
+    ];
+    const we = db.events.find((e) => e.title === "Week-end à la mer"); if (we) { we.countdown = true; we.title = "🏖️ Week-end à la mer"; }
+  }
+  if (!db.schedule_blocks) {
+    const blk = (who, kind, label, s0, e0, weekdays, away = true) => ({ id: uid(), household_id: H, profile_id: who, kind, label, away, start_min: s0, end_min: e0, weekdays, on_date: null, skip_dates: [], created_at: new Date().toISOString() });
+    db.schedule_blocks = [
+      blk(A, "trajet", "Trajet", 7 * 60 + 30, 7 * 60 + 45, [1, 2, 3, 4, 5]),
+      blk(A, "travail", "Collège", 7 * 60 + 45, 12 * 60, [1, 2, 4, 5]),
+      blk(A, "travail", "Collège", 13 * 60 + 30, 17 * 60 + 30, [1, 2, 4, 5]),
+      blk(A, "travail", "Collège", 7 * 60 + 45, 12 * 60 + 30, [3]),
+      blk(A, "sport", "Foot", 18 * 60 + 30, 20 * 60 + 30, [2]),
+      blk(B, "trajet", "Trajet", 8 * 60 + 30, 9 * 60, [1, 2, 4, 5]),
+      blk(B, "travail", "Bureau", 9 * 60, 17 * 60, [1, 2, 4, 5]),
+      blk(B, "trajet", "Trajet", 17 * 60, 17 * 60 + 30, [1, 2, 4, 5]),
+      blk(B, "teletravail", "Télétravail", 9 * 60, 17 * 60, [3], false),
+      blk(B, "sport", "Yoga", 19 * 60, 20 * 60, [5]),
+      blk(B, "courses", "Marché", 10 * 60, 11 * 60 + 30, [6]),
+    ];
+  }
+  if (!db.checklists) {
+    db.checklists = []; db.checklist_items = [];
+    const [icon, name, items] = CHECK_PRESETS[0];
+    const id = uid();
+    db.checklists.push({ id, household_id: H, name, icon, position: 0 });
+    items.forEach((text, i) => db.checklist_items.push({ id: uid(), household_id: H, checklist_id: id, text, checked: i < 3, position: i }));
+  }
+  if (!db.tasks.some((t) => t.category === "maison")) {
+    db.tasks.push(
+      { id: uid(), household_id: H, title: "Nettoyer les filtres de la VMC", notes: "", assignee_id: A, due_at: iso(12, 23, 59), priority: 1, recurrence: "monthly", rec_interval: 6, category: "maison", done: false, created_by: A },
+      { id: uid(), household_id: H, title: "Détartrer la cafetière", notes: "", assignee_id: B, due_at: iso(4, 23, 59), priority: 0, recurrence: "monthly", rec_interval: 1, category: "maison", done: false, created_by: B },
+    );
+  }
+  const save = () => store.set(KEY, db);
+  save();
+  window.addEventListener("storage", (e) => { if (e.key === KEY) { db = store.get(KEY, db); TABLES.forEach(emit); emit("profiles"); } });
+  const name = (id) => db.profiles.find((p) => p.id === id)?.display_name || "Quelqu'un";
+  const others = (author) => db.profiles.filter((p) => p.id !== author);
+  const log = (icon, text, actor = db.me) => { (db.activity ||= []).push({ id: uid(), household_id: H, actor_id: actor, icon, text, created_at: new Date().toISOString() }); };
+  const notify = (to, title, msg, kind) => {
+    to = to.filter((p) => !kind || (p.notif_prefs || {})[kind] !== false);
+    if (to.length) showBanner({ title, body: msg, kind: kind || "test", to: to.map((p) => p.display_name).join(" & ") });
+  };
+
+  return {
+    demo: true,
+    async session() { return { user: { id: db.me, email: "demo@nousdeux" } }; },
+    async signIn() {}, async signUp() {}, async signOut() {},
+    async profile() { return db.profiles.find((p) => p.id === db.me); },
+    async household() { return db.households[0]; },
+    async members() { return db.profiles.filter((p) => p.household_id === H); },
+    async list(t) {
+      let rows = structuredClone(db[t] || []);
+      if (t === "wishes") rows = rows.filter((w) => !w.private_to || w.private_to === db.me);
+      return rows;
+    },
+    async insert(t, row) {
+      const r = { id: uid(), created_at: new Date().toISOString(), created_by: db.me, ...row };
+      db[t].push(r);
+      if (t === "shopping_items") log("🛒", `a ajouté « ${r.name} » aux courses`);
+      if (t === "tasks") log("📝", `a créé la tâche « ${r.title} »${r.assignee_id == null ? " pour vous deux" : r.assignee_id !== db.me ? " pour " + name(r.assignee_id) : ""}`);
+      if (t === "events") log("📅", `a ajouté « ${r.title} » à l'agenda`);
+      if (t === "love_notes") log("💌", "a écrit un petit mot");
+      if (t === "wishes" && !r.private_to) log("💡", `a ajouté l'envie « ${r.title} »`);
+      if (t === "vault_items") log("🗂️", `a ajouté « ${r.title} » au coffre`);
+      if (t === "schedule_blocks") { log("🕒", `a ajouté à son planning : ${r.label} ${minLabel(r.start_min)}–${minLabel(r.end_min)}`); notify(others(db.me), `🕒 ${r.label}`, `${minLabel(r.start_min)}–${minLabel(r.end_min)} · planning de ${name(db.me)}`, "planning"); }
+      save(); emit(t); emit("activity");
+      if (t === "shopping_items") notify(others(db.me), `🛒 ${r.name}${r.qty ? ` (${r.qty})` : ""}`, `Ajouté par ${name(db.me)}`, "courses");
+      if (t === "events") notify(others(db.me), `📅 ${r.title}`, `Ajouté par ${name(db.me)}`, "agenda");
+      if (t === "love_notes") notify(others(db.me), `💌 Un mot de ${name(db.me)}`, r.body, "mots");
+      if (t === "wishes" && !r.private_to) notify(others(db.me), `💡 ${r.title}`, `Une envie de ${name(db.me)}`, "envies");
+      if (t === "tasks") {
+        const to = r.assignee_id ? db.profiles.filter((p) => p.id === r.assignee_id && p.id !== db.me) : others(db.me);
+        if (to.length) notify(to, `📝 ${r.title}`, r.assignee_id ? `${name(db.me)} te la confie` : `Tâche à deux, ajoutée par ${name(db.me)}`, "taches_confiees");
+      }
+      return r;
+    },
+    async update(t, id, patch) {
+      const r = db[t].find((x) => x.id === id); if (!r) return;
+      const wasDone = r.done, oldDoneAt = r.done_at;
+      Object.assign(r, patch); save(); emit(t);
+      if (t === "tasks" && ((r.done && !wasDone) || (!r.done && r.recurrence !== "none" && r.done_at && r.done_at !== oldDoneAt))) { log("✅", `a terminé « ${r.title} »`); save(); emit("activity"); }
+      if (t === "tasks" && ((r.done && !wasDone) || (!r.done && r.recurrence !== "none" && r.done_at && r.done_at !== oldDoneAt)))
+        notify(others(db.me), `✅ ${r.title}`, `Fait par ${name(db.me)}`, "taches_faites");
+      if (t === "profiles") emit("profiles");
+    },
+    async remove(t, ids) { const set = new Set([].concat(ids)); db[t] = db[t].filter((x) => !set.has(x.id)); save(); emit(t); },
+    async rpc(fn, args) {
+      if (fn === "nudge_task") {
+        const tk = db.tasks.find((x) => x.id === args.p_task);
+        const to = tk.assignee_id ? db.profiles.filter((p) => p.id === tk.assignee_id) : others(db.me);
+        notify(to, `👋 ${tk.title}`, `${name(db.me)} te le rappelle gentiment`, "relances");
+      }
+      if (fn === "send_quick") {
+        log(args.p_icon, `a envoyé : « ${args.p_text} »`); save(); emit("activity");
+        notify(others(db.me), args.p_icon === "🚗" ? `🚗 ${name(db.me)} est en route` : `${args.p_icon} ${name(db.me)}`, args.p_text, "rapides"); return;
+      }
+      if (fn === "nd_restore") {
+        db[args.p_table] ||= [];
+        for (const r of args.p_rows) { db[args.p_table] = db[args.p_table].filter((x) => x.id !== r.id); db[args.p_table].push(r); }
+        save(); emit(args.p_table); return args.p_rows.length;
+      }
+      if (fn === "test_notification") { const x = notifSample(args?.p_kind || "test", name(db.me)); notify(db.profiles.filter((p) => p.id === db.me), x.title, x.body, args?.p_kind || "test"); }
+    },
+    async updateProfile(patch) { await this.update("profiles", db.me, patch); },
+    async updateHousehold(patch) { Object.assign(db.households[0], patch); save(); },
+    switchUser() { db.me = db.me === A ? B : A; save(); },
+    async upsert(t, rows) { for (const r of rows) { if ((db[t] ||= []).some((x) => x.id === r.id)) await this.update(t, r.id, r); else await this.insert(t, r); } },
+    reset() { store.del(KEY); db = seed(); save(); },
+    functionUrl: "https://demo.supabase.co/functions/v1/" + FN_NAME,
+    async pingConnector() { return true; },
+    async calendarLink() {
+      db.calendar_links[db.me] ||= { profile_id: db.me, feed_token: "demo-" + db.me, ics_url: null, busy_only: false, synced_at: null, sync_error: null, event_count: null };
+      save(); return { ...db.calendar_links[db.me] };
+    },
+    async saveCalendarLink(patch) { Object.assign(db.calendar_links[db.me], patch); save(); },
+    async syncNow() {
+      const l = db.calendar_links[db.me];
+      if (!l.ics_url) { db.external_events = db.external_events.filter((e) => e.profile_id !== db.me); }
+      else if (!/^(https?|webcal):\/\//i.test(l.ics_url)) { l.sync_error = "Ce lien ne ressemble pas à une adresse web (il doit commencer par https:// ou webcal://)."; }
+      else {
+        const mine = db.external_events.filter((e) => e.profile_id === db.me).length;
+        if (!mine) db.external_events.push({ id: uid(), household_id: H, profile_id: db.me, uid: uid(), title: l.busy_only ? "Occupé" : "Rendez-vous perso (démo)", start_at: iso(2, 11, 0), end_at: iso(2, 12, 0), all_day: false, location: null });
+        l.sync_error = null; l.event_count = db.external_events.filter((e) => e.profile_id === db.me).length;
+      }
+      l.synced_at = new Date().toISOString(); save(); emit("external_events");
+      return { ...l };
+    },
+    subscribe() {},
+  };
+}
+
+async function makeSupabaseBackend() {
+  const mod = await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm");
+  const sb = mod.createClient(CFG.supabaseUrl, CFG.supabaseKey, { auth: { persistSession: true, autoRefreshToken: true } });
+  let me = null, hh = null, channel = null;
+  const chk = ({ data, error }) => { if (error) throw new Error(error.message); return data; };
+  return {
+    demo: false, sb,
+    async session() { const { data } = await sb.auth.getSession(); me = data.session?.user || null; return data.session; },
+    async signIn(email, password) { chk(await sb.auth.signInWithPassword({ email, password })); },
+    async signUp(email, password) {
+      const data = chk(await sb.auth.signUp({ email, password, options: { emailRedirectTo: location.href.split("#")[0] } }));
+      return data.session ? "ok" : "confirm";
+    },
+    async signOut() { await sb.auth.signOut(); },
+    async profile() {
+      const { data } = await sb.from("profiles").select("*").eq("id", me.id).maybeSingle();
+      hh = data?.household_id || null; return data;
+    },
+    async household() { if (!hh) return null; return chk(await sb.from("households").select("*").eq("id", hh).single()); },
+    async members() { return chk(await sb.from("profiles").select("*").eq("household_id", hh)); },
+    async createHousehold(name, display, color) { chk(await sb.rpc("create_household", { p_name: name, p_display_name: display, p_color: color })); },
+    async joinHousehold(code, display, color) { chk(await sb.rpc("join_household", { p_code: code, p_display_name: display, p_color: color })); },
+    async list(t) { return chk(await sb.from(t).select("*").eq("household_id", hh)); },
+    async insert(t, row) { return chk(await sb.from(t).insert(row).select().single()); },
+    async upsert(t, rows) { chk(await sb.from(t).upsert(rows, { onConflict: "id" })); },
+    async update(t, id, patch) { chk(await sb.from(t).update(patch).eq("id", id)); },
+    async remove(t, ids) { chk(await sb.from(t).delete().in("id", [].concat(ids))); },
+    async rpc(fn, args) { chk(await sb.rpc(fn, args || {})); },
+    functionUrl: CFG.supabaseUrl.replace(/\/+$/, "") + "/functions/v1/" + FN_NAME,
+    async pingConnector() {
+      try {
+        const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 8000);
+        const r = await fetch(this.functionUrl + "?ping=1", { signal: ctl.signal }); clearTimeout(t);
+        return r.ok && (await r.json()).ok === true;
+      } catch { return false; }
+    },
+    async calendarLink() { return chk(await sb.rpc("my_calendar_link")); },
+    async saveCalendarLink(patch) { chk(await sb.from("calendar_links").update(patch).eq("profile_id", me.id)); },
+    async syncNow(token) {
+      const r = await fetch(this.functionUrl + "?sync=" + encodeURIComponent(token));
+      if (!r.ok) throw new Error("Le connecteur ne répond pas (" + r.status + ")");
+      return this.calendarLink();
+    },
+    async vapidKey() {
+      let r;
+      try { r = await fetch(this.functionUrl + "?vapid=1"); } catch { throw new Error("Pas de réseau"); }
+      const j = r.ok ? await r.json().catch(() => ({})) : {};
+      if (!j.publicKey) throw new Error("Le connecteur doit être mis à jour (version 1.5) : voir le guide, étape « Mise à jour vers la version 1.5 ».");
+      return j.publicKey;
+    },
+    async savePushSub(endpoint, p256dh, auth, label) { chk(await sb.rpc("save_push_subscription", { p_endpoint: endpoint, p_p256dh: p256dh, p_auth: auth, p_label: label })); },
+    async deletePushSub(endpoint) { chk(await sb.from("push_subscriptions").delete().eq("endpoint", endpoint)); },
+    async registerProject() {
+      try { await sb.rpc("nd_register_project", { p_url: CFG.supabaseUrl.replace(/\/+$/, "") }); } catch { /* facultatif */ }
+      // v2.1 : adresse de l'appli, pour les icônes et le clic des notifications ntfy
+      try { if (location.protocol === "https:") await sb.rpc("nd_register_app", { p_url: location.origin + location.pathname.replace(/[^/]*$/, "") }); } catch { /* facultatif */ }
+    },
+    async updateProfile(patch) { chk(await sb.from("profiles").update(patch).eq("id", me.id)); },
+    async updateHousehold(patch) { chk(await sb.from("households").update(patch).eq("id", hh)); },
+    subscribe() {
+      if (channel || !hh) return;
+      channel = sb.channel("foyer-" + hh);
+      for (const t of TABLES) {
+        channel.on("postgres_changes", { event: "*", schema: "public", table: t, filter: `household_id=eq.${hh}` }, () => emit(t));
+        // les suppressions ne peuvent pas être filtrées côté Supabase : on les écoute à part
+        channel.on("postgres_changes", { event: "DELETE", schema: "public", table: t }, () => emit(t));
+      }
+      channel.on("postgres_changes", { event: "*", schema: "public", table: "profiles", filter: `household_id=eq.${hh}` }, () => emit("profiles"));
+      channel.subscribe();
+    },
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* État de l'application                                               */
+/* ------------------------------------------------------------------ */
+let api;
+const S = {
+  me: null, partner: null, household: null, members: [],
+  events: [], tasks: [], shopping_lists: [], shopping_items: [],
+  taskFilter: "all", showDone: false,
+  calMonth: startOfDay(new Date()), calSel: startOfDay(new Date()),
+  listId: null,
+};
+const CACHE = "nousdeux-cache";
+
+const personName = (id) => (id == null ? "Nous deux" : S.members.find((m) => m.id === id)?.display_name || "?");
+const personColor = (id) => (id == null ? BOTH_COLOR : S.members.find((m) => m.id === id)?.color || "#999");
+const isMine = (id) => id == null || id === S.me?.id;
+
+async function loadAll() {
+  const [members, ...rows] = await Promise.all([api.members(), ...TABLES.map((t) => api.list(t))]);
+  S.members = members;
+  S.me = members.find((m) => m.id === S.me.id) || S.me;
+  S.partner = members.find((m) => m.id !== S.me.id) || null;
+  TABLES.forEach((t, i) => (S[t] = rows[i]));
+  if (!S.shopping_lists.find((l) => l.id === S.listId)) S.listId = [...S.shopping_lists].sort((a, b) => a.position - b.position)[0]?.id || null;
+  if (!api.demo) store.set(CACHE, { me: S.me, household: S.household, members: S.members, partner: S.partner, ...Object.fromEntries(TABLES.map((t) => [t, S[t]])) });
+}
+let reloadTimer = null;
+function scheduleReload(table) {
+  clearTimeout(reloadTimer);
+  reloadTimer = setTimeout(async () => {
+    try {
+      if (table === "profiles") { S.members = await api.members(); S.me = S.members.find((m) => m.id === S.me.id) || S.me; S.partner = S.members.find((m) => m.id !== S.me.id) || null; }
+      else await loadAll();
+      render();
+    } catch (e) { console.warn(e); }
+  }, 120);
+}
+
+/* ------------------------------------------------------------------ */
+/* Toasts & feuilles                                                   */
+/* ------------------------------------------------------------------ */
+function toast(msg, kind = "", ms = 2400) {
+  const el = document.createElement("div");
+  el.className = "toast " + kind; el.textContent = msg;
+  const root = $("#toast-root");
+  root.append(el);
+  while (root.children.length > 2) root.firstElementChild.remove();
+  setTimeout(() => el.remove(), ms);
+}
+async function safe(fn, okMsg) {
+  try { const r = await fn(); if (okMsg) toast(okMsg); return r; }
+  catch (e) { console.error(e); toast("⚠️ " + (navigator.onLine ? e.message || "Erreur" : "Pas de connexion internet")); }
+}
+function openSheet(html, onMount) {
+  closeSheet();
+  const ov = document.createElement("div");
+  ov.className = "overlay";
+  ov.innerHTML = `<div class="sheet" role="dialog"><div class="grab"></div>${html}</div>`;
+  ov.addEventListener("click", (e) => { if (e.target === ov) closeSheet(); });
+  $("#sheet-root").append(ov);
+  onMount?.(ov.querySelector(".sheet"));
+}
+function closeSheet() { $("#sheet-root").innerHTML = ""; }
+function segHTML(name, options, value) {
+  return `<div class="seg" data-seg="${name}">${options.map(([v, label]) => `<button type="button" data-v="${esc(v)}" class="${String(v) === String(value) ? "on" : ""}">${label}</button>`).join("")}</div>`;
+}
+function bindSegs(root) {
+  $$(".seg", root).forEach((seg) => seg.addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    $$("button", seg).forEach((x) => x.classList.toggle("on", x === b));
+    seg.dispatchEvent(new CustomEvent("change"));
+  }));
+}
+const segVal = (root, name) => $(`.seg[data-seg="${name}"] .on`, root)?.dataset.v;
+function whoOptions() {
+  const o = S.members.map((m) => [m.id, `<span class="dot" style="background:${esc(m.color)}"></span>${esc(m.id === S.me.id ? m.display_name + " (moi)" : m.display_name)}`]);
+  o.push(["both", `<span class="dot" style="background:${BOTH_COLOR}"></span>Nous deux`]);
+  return o;
+}
+
+/* ------------------------------------------------------------------ */
+/* Rendu principal                                                     */
+/* ------------------------------------------------------------------ */
+const ROUTES = {
+  accueil: { icon: "🏠", label: "Accueil", view: viewHome },
+  agenda: { icon: "📅", label: "Agenda", view: viewAgenda },
+  taches: { icon: "✅", label: "Tâches", view: viewTasks },
+  courses: { icon: "🛒", label: "Courses", view: viewShopping },
+  plus: { icon: "☰", label: "Plus", view: viewPlus },
+  mots: { icon: "💌", label: "Petits mots", view: viewNotes, hidden: true, parent: "plus" },
+  moments: { icon: "💞", label: "Moments", view: viewMoments, hidden: true, parent: "plus" },
+  maison: { icon: "🏠", label: "Maison", view: viewHouse, hidden: true, parent: "plus" },
+  coffre: { icon: "🗂️", label: "Coffre", view: viewVault, hidden: true, parent: "plus" },
+  raccourcis: { icon: "📲", label: "Raccourcis", view: viewShortcuts, hidden: true, parent: "plus" },
+  listes: { icon: "📋", label: "Listes", view: viewChecklists, hidden: true, parent: "plus" },
+  notifications: { icon: "🔔", label: "Notifications", view: viewNotifications, hidden: true, parent: "plus" },
+  activite: { icon: "📰", label: "Activité", view: viewActivity, hidden: true, parent: "plus" },
+  recherche: { icon: "🔎", label: "Recherche", view: viewSearch, hidden: true, parent: "accueil" },
+  sauvegarde: { icon: "💾", label: "Sauvegarde", view: viewBackup, hidden: true, parent: "plus" },
+  reglages: { icon: "⚙️", label: "Réglages", view: viewSettings, hidden: true, parent: "plus" },
+  agendas: { icon: "📅", label: "Agendas", view: viewCalendars, hidden: true, parent: "plus" },
+  planning: { icon: "🕒", label: "Planning", view: viewPlanning, hidden: true, parent: "agenda" },
+};
+const route = () => (ROUTES[location.hash.slice(1)] ? location.hash.slice(1) : "accueil");
+
+function render() {
+  const r = route();
+  const y = window.scrollY;
+  const keepScroll = render.last === r;
+  render.last = r;
+  const { html, fab, mount } = ROUTES[r].view();
+  $("#app").innerHTML = `
+    ${api.demo ? `<div class="demo-banner">Mode démo — vous êtes <b>${esc(S.me.display_name)}</b> · <a href="#reglages" style="color:inherit">changer</a></div>` : ""}
+    <main class="screen">${html}</main>
+    ${fab ? `<button class="fab" id="fab" aria-label="Ajouter">+</button>` : ""}
+    <nav class="bottom">${Object.entries(ROUTES).filter(([, v]) => !v.hidden).map(([k, v]) => `<a href="#${k}" class="${k === r || ROUTES[r].parent === k ? "on" : ""}"><span>${v.icon}</span>${v.label}${k === "plus" && (unreadNotes() || backupLate()) ? `<i class="badge">${unreadNotes() || "!"}</i>` : ""}</a>`).join("")}</nav>`;
+  if (fab) $("#fab").onclick = fab;
+  mount?.($("#app"));
+  window.scrollTo(0, keepScroll ? y : 0);
+}
+
+/* ---------- Lignes réutilisables ---------- */
+// Événements NousDeux + événements importés de Google / iCloud
+const allEvents = () => {
+  const years = new Set([new Date().getFullYear(), S.calMonth.getFullYear()]);
+  const sd = [];
+  for (const d of S.special_dates || []) for (const y of years) {
+    const dt = new Date(y, d.month - 1, Math.min(d.day, new Date(y, d.month, 0).getDate()), 8, 0);
+    sd.push({ id: "sd-" + d.id + y, sd: true, title: `${SD_ICON[d.kind] || "⭐"} ${d.title}${d.year && d.kind !== "fete" ? ` (${y - d.year} ans)` : ""}`, start_at: dt.toISOString(), all_day: true, owner_id: null });
+  }
+  return S.events.concat((S.external_events || []).map((x) => ({ ...x, ext: true, owner_id: x.profile_id })), sd);
+};
+function eventRow(ev, showDate = false) {
+  const d = new Date(ev.start_at);
+  const time = ev.all_day ? "Journée" : hm(d);
+  if (ev.sd) {
+    return `<a class="row" href="#moments" style="color:inherit;text-decoration:none">
+    <div class="bar" style="background:#ffb020"></div><div class="time">${showDate ? esc(relDay(d)) : "Journée"}</div>
+    <div class="main"><div class="title">${esc(ev.title)}</div><div class="meta">Date importante</div></div></a>`;
+  }
+  if (ev.ext) {
+    return `<div class="row ext" data-ext="${esc(personName(ev.owner_id))}">
+    <div class="bar ext" style="border-color:${esc(personColor(ev.owner_id))}"></div>
+    <div class="time">${showDate ? esc(relDay(d)) : time}</div>
+    <div class="main"><div class="title">${esc(ev.title)}</div>
+      <div class="meta">${showDate && !ev.all_day ? time + " · " : ""}🔒 Agenda perso de ${esc(personName(ev.owner_id))}${ev.location ? " · 📍 " + esc(ev.location) : ""}</div></div>
+  </div>`;
+  }
+  return `<div class="row" data-ev="${ev.id}">
+    <div class="bar" style="background:${esc(personColor(ev.owner_id))}"></div>
+    <div class="time">${showDate ? esc(relDay(d)) : time}</div>
+    <div class="main"><div class="title">${esc(ev.title)}</div>
+      <div class="meta">${showDate && !ev.all_day ? time + " · " : ""}${esc(personName(ev.owner_id))}${ev.location ? " · 📍 " + esc(ev.location) : ""}${ev.remind_minutes != null ? " · ⏰" : ""}</div></div>
+  </div>`;
+}
+function taskRow(t) {
+  const late = t.due_at && !t.done && new Date(t.due_at) < (hasTime(t.due_at) ? new Date() : startOfDay(new Date()));
+  const canNudge = !t.done && t.assignee_id !== S.me.id && S.partner;
+  return `<div class="row ${t.done ? "done" : ""}" data-task="${t.id}">
+    <button class="check ${t.done ? "on" : ""}" data-toggle="${t.id}" aria-label="Terminer">${t.done ? "✓" : ""}</button>
+    <div class="main" data-edit="${t.id}"><div class="title">${t.priority === 2 ? "🔴 " : ""}${esc(t.title)}</div>
+      <div class="meta"><span class="chip"><span class="dot" style="background:${esc(personColor(t.assignee_id))}"></span>${esc(personName(t.assignee_id))}</span>
+      ${t.due_at ? `<span class="chip ${late ? "late" : ""}">${late ? "⚠️ " : "🗓 "}${esc(dueLabel(t.due_at))}</span>` : ""}
+      ${t.recurrence !== "none" ? `<span class="chip">🔁 ${esc(recLabel(t.recurrence, t.rec_interval))}</span>` : ""}${t.category === "maison" ? `<span class="chip">🏠 Maison</span>` : ""}</div></div>
+    ${canNudge ? `<button class="mini-btn" data-nudge="${t.id}" title="Petit rappel">👋</button>` : ""}
+  </div>`;
+}
+function bindRows(root) {
+  $$("[data-ev]", root).forEach((el) => (el.onclick = () => eventSheet(S.events.find((e) => e.id === el.dataset.ev))));
+  $$("[data-ext]", root).forEach((el) => (el.onclick = () => toast(`🔒 Cet événement vient de l'agenda perso de ${el.dataset.ext}.\nPour le modifier, passe par Google Agenda ou le Calendrier de l'iPhone.`, "", 3500)));
+  $$("[data-edit]", root).forEach((el) => (el.onclick = () => taskSheet(S.tasks.find((t) => t.id === el.dataset.edit))));
+  $$("[data-toggle]", root).forEach((el) => (el.onclick = () => toggleTask(S.tasks.find((t) => t.id === el.dataset.toggle))));
+  $$("[data-nudge]", root).forEach((el) => (el.onclick = () => safe(() => api.rpc("nudge_task", { p_task: el.dataset.nudge }), api.demo ? null : "👋 Rappel envoyé !")));
+}
+
+/* ------------------------------------------------------------------ */
+/* Vue : Accueil                                                       */
+/* ------------------------------------------------------------------ */
+// Chaque bloc : [identifiant, icône, nom, visible par défaut, description]
+const HOME_BLOCKS = [
+  ["mot", "💌", "Petit mot non lu", true, "S'affiche seulement s'il y a un mot à lire"],
+  ["compte", "⏳", "Comptes à rebours", true, "Les événements marqués « compte à rebours »"],
+  ["ouest", "📍", "Qui est où ?", true, "Présence à la maison selon le planning, heure de retour"],
+  ["ajout", "✨", "Ajout rapide en texte", true, "« dentiste mardi 14h pour elle », dictée au micro"],
+  ["rappels", "🔔", "À ne pas oublier", true, "Anniversaires et échéances du coffre à venir"],
+  ["aujourdhui", "📅", "Agenda d'aujourd'hui", true, ""],
+  ["taches", "✅", "Mes tâches du jour", true, ""],
+  ["messages", "🚗", "Messages rapides", true, "« Je rentre », « Je suis au supermarché »…"],
+  ["activite", "📰", "Ce qu'a fait l'autre", true, "Ses dernières actions (48 h)"],
+  ["boutons", "➕", "Boutons d'ajout rapide", true, "Événement, tâche, course"],
+  ["compteurs", "🔢", "Compteurs", true, "Courses à acheter, tâches de l'autre"],
+  ["semaine", "🗓️", "Cette semaine", true, "Les prochains jours de l'agenda"],
+  ["courses", "🛒", "Aperçu des courses", false, "Les articles à acheter, à cocher directement"],
+  ["maison", "🏠", "Prochains rappels maison", false, "VMC, chaudière, entretien…"],
+  ["envie", "💡", "Idée du moment", false, "Une envie tirée au hasard"],
+  ["listes", "📋", "Listes en cours", false, "Les listes modèles commencées"],
+];
+const HOME_KEY = "nousdeux-accueil";
+function homeLayout() {
+  const saved = store.get(HOME_KEY, null);
+  const known = new Set(HOME_BLOCKS.map((b) => b[0]));
+  let order = (saved?.order || []).filter((k) => known.has(k));
+  for (const b of HOME_BLOCKS) if (!order.includes(b[0])) order.push(b[0]); // nouveaux blocs ajoutés à la fin
+  const hidden = new Set(saved?.hidden || HOME_BLOCKS.filter((b) => !b[3]).map((b) => b[0]));
+  if (saved && !saved.hidden) for (const b of HOME_BLOCKS) if (!b[3]) hidden.add(b[0]);
+  return { order, hidden };
+}
+
+function viewHome() {
+  const now = new Date();
+  const h = now.getHours();
+  const hello = h < 6 ? "Bonne nuit" : h < 18 ? "Bonjour" : "Bonsoir";
+  const endToday = addDays(startOfDay(now), 1);
+  const open = S.tasks.filter((t) => !t.done);
+  const L = homeLayout();
+
+  const blocks = {
+    mot: blockNote,
+    compte: blockCountdowns,
+    ouest: blockWhereIs,
+    ajout: quickAddHTML,
+    messages: blockQuickMsgs,
+    activite: blockActivity,
+    rappels: blockReminders,
+    boutons: () => `<div class="quick"><button data-q="ev"><b>📅</b>Événement</button><button data-q="task"><b>📝</b>Tâche</button><button data-q="shop"><b>🛒</b>Course</button></div>`,
+    aujourdhui: () => {
+      const today = allEvents().filter((e) => sameDay(e.start_at, now)).sort((a, b) => a.start_at.localeCompare(b.start_at));
+      return `<div class="card"><h2>Aujourd'hui <a href="#agenda">Agenda ›</a></h2>${today.length ? today.map((e) => eventRow(e)).join("") : `<div class="empty">Rien de prévu aujourd'hui 🌿</div>`}</div>`;
+    },
+    taches: () => {
+      const mine = open.filter((t) => isMine(t.assignee_id) && (!t.due_at || new Date(t.due_at) < endToday))
+        .sort((a, b) => (a.due_at || "9").localeCompare(b.due_at || "9") || b.priority - a.priority).slice(0, 6);
+      return `<div class="card"><h2>Mes tâches du jour <a href="#taches">Tout voir ›</a></h2>${mine.length ? mine.map(taskRow).join("") : `<div class="empty">Tout est fait, bravo ! 🎉</div>`}</div>`;
+    },
+    compteurs: () => {
+      const toBuy = S.shopping_items.filter((i) => !i.checked).length;
+      const partnerCount = S.partner ? open.filter((t) => t.assignee_id === S.partner.id).length : 0;
+      return `<div class="stats"><a class="stat" href="#courses"><b>${toBuy}</b><small>article${toBuy > 1 ? "s" : ""} à acheter</small></a>
+        <a class="stat" href="#taches"><b>${partnerCount}</b><small>tâche${partnerCount > 1 ? "s" : ""} pour ${esc(S.partner?.display_name || "l'autre")}</small></a></div>`;
+    },
+    semaine: () => {
+      const up = allEvents().filter((e) => new Date(e.start_at) > endToday && new Date(e.start_at) < addDays(startOfDay(now), 8)).sort((a, b) => a.start_at.localeCompare(b.start_at)).slice(0, 5);
+      return up.length ? `<div class="card"><h2>Cette semaine</h2>${up.map((e) => eventRow(e, true)).join("")}</div>` : "";
+    },
+    courses: () => {
+      const items = S.shopping_items.filter((i) => !i.checked).slice(0, 8);
+      const n = S.shopping_items.filter((i) => !i.checked).length;
+      return `<div class="card"><h2>🛒 Courses <a href="#courses">${n > items.length ? `+${n - items.length} › ` : "Ouvrir ›"}</a></h2>${items.length ? items.map((i) => `<div class="item"><button class="check" data-hcheck="${i.id}"></button><div class="name" data-hcheck="${i.id}">${esc(i.name)} ${i.qty ? `<span class="qty">· ${esc(i.qty)}</span>` : ""}</div></div>`).join("") : `<div class="empty">La liste est vide 🎉</div>`}</div>`;
+    },
+    maison: () => {
+      const list = S.tasks.filter((t) => t.category === "maison" && !t.done && t.due_at).sort((a, b) => a.due_at.localeCompare(b.due_at)).slice(0, 3);
+      return list.length ? `<div class="card"><h2>🏠 Rappels maison <a href="#maison">Tout voir ›</a></h2>${list.map(taskRow).join("")}</div>` : "";
+    },
+    envie: () => {
+      const pool = (S.wishes || []).filter((w) => !w.done && w.kind !== "cadeau");
+      if (!pool.length) return "";
+      const w = pool[(new Date().getDate() + pool.length) % pool.length]; // change chaque jour
+      return `<a class="card idea" href="#moments"><span>${WISH_KIND[w.kind]?.[0] || "✨"}</span><div><small>Idée du moment</small><b>${esc(w.title)}</b>${w.notes ? `<div class="hint">${esc(w.notes)}</div>` : ""}</div></a>`;
+    },
+    listes: () => {
+      const cl = (S.checklists || []).map((l) => { const it = (S.checklist_items || []).filter((i) => i.checklist_id === l.id); return { l, d: it.filter((i) => i.checked).length, n: it.length }; }).filter((x) => x.d > 0 && x.d < x.n);
+      return cl.length ? `<div class="card"><h2>📋 Listes en cours <a href="#listes">Ouvrir ›</a></h2>${cl.map(({ l, d, n }) => `<a class="row" href="#listes" data-openlist="${l.id}" style="color:inherit;text-decoration:none"><div class="time" style="font-size:22px">${esc(l.icon)}</div><div class="main"><div class="title">${esc(l.name)}</div><div class="progress"><i style="width:${Math.round((d / n) * 100)}%"></i></div></div><span class="chip">${d}/${n}</span></a>`).join("")}</div>` : "";
+    },
+  };
+
+  const body = L.order.filter((k) => !L.hidden.has(k)).map((k) => blocks[k]()).join("");
+  const html = `
+    <div class="top"><div><h1>${hello} ${esc(S.me.display_name)} 👋</h1><div class="sub">${esc(fmtDay.format(now))}</div></div>
+      <div class="top-actions"><a class="icon-btn" href="#recherche" title="Rechercher" aria-label="Rechercher">🔎</a><button class="icon-btn" id="customize" title="Personnaliser l'accueil" aria-label="Personnaliser l'accueil">✏️</button></div></div>
+    ${blockPushInvite()}
+    ${body || `<div class="card"><div class="empty">Ton accueil est vide. Touche ✏️ pour choisir ce que tu veux voir.</div></div>`}
+    ${!S.partner ? `<div class="card"><h2>💌 Invite ton/ta partenaire</h2><div class="hint">Donne-lui ce code pour rejoindre votre foyer :</div><div class="code" style="margin-top:8px">${esc(S.household?.invite_code || "")}</div></div>` : ""}`;
+  return {
+    html, mount(root) {
+      bindRows(root);
+      bindPushCard(root);
+      $("#customize", root).onclick = homeSheet;
+      bindQuickAdd(root);
+      bindQuickMsgs(root);
+      $$("[data-cd]", root).forEach((b) => (b.onclick = () => eventSheet(S.events.find((e) => e.id === b.dataset.cd))));
+      $("#push-later", root)?.addEventListener("click", () => { store.set("nousdeux-push-later", true); render(); toast("D'accord ! Tu pourras les activer dans Plus → Notifications"); });
+      $('[data-q="ev"]', root)?.addEventListener("click", () => eventSheet(null));
+      $('[data-q="task"]', root)?.addEventListener("click", () => taskSheet(null));
+      $('[data-q="shop"]', root)?.addEventListener("click", () => { location.hash = "courses"; setTimeout(() => $("#add-item")?.focus(), 60); });
+      $$("[data-hcheck]", root).forEach((b) => (b.onclick = () => safe(() => api.update("shopping_items", b.dataset.hcheck, { checked: true }), "🛒 Dans le caddie")));
+      $$("[data-openlist]", root).forEach((a) => a.addEventListener("click", () => { S.checklistId = a.dataset.openlist; }));
+    },
+  };
+}
+
+// Feuille « Personnaliser l'accueil » : afficher / masquer et réordonner les blocs
+function homeSheet() {
+  const info = Object.fromEntries(HOME_BLOCKS.map((b) => [b[0], b]));
+  const rows = () => {
+    const L = homeLayout();
+    return L.order.map((k, i) => { const [, ic, name, , desc] = info[k]; const on = !L.hidden.has(k); return `
+      <div class="he-row ${on ? "" : "off"}">
+        <label><input type="checkbox" data-hv="${k}" ${on ? "checked" : ""}><span>${ic} ${esc(name)}${desc ? `<small>${esc(desc)}</small>` : ""}</span></label>
+        <button class="mini-btn" data-up="${k}" ${i === 0 ? "disabled" : ""} aria-label="Monter">↑</button>
+        <button class="mini-btn" data-down="${k}" ${i === L.order.length - 1 ? "disabled" : ""} aria-label="Descendre">↓</button>
+      </div>`; }).join("");
+  };
+  openSheet(`<h3>Personnaliser l'accueil</h3>
+    <p class="hint" style="margin-top:0">Coche ce que tu veux voir et range les blocs avec les flèches. C'est propre à ce téléphone.</p>
+    <div class="home-edit"></div>
+    <button class="btn" id="he-ok">Terminé</button>
+    <button class="btn ghost" id="he-reset">Revenir à l'accueil d'origine</button>`, (root) => {
+    const box = $(".home-edit", root);
+    // On redessine seulement la liste (la fenêtre reste ouverte, sans clignoter)
+    const paint = () => {
+      box.innerHTML = rows();
+      $$("[data-hv]", box).forEach((c) => (c.onchange = () => { const L = homeLayout(); c.checked ? L.hidden.delete(c.dataset.hv) : L.hidden.add(c.dataset.hv); save(L); }));
+      $$("[data-up]", box).forEach((b) => (b.onclick = () => move(b.dataset.up, -1)));
+      $$("[data-down]", box).forEach((b) => (b.onclick = () => move(b.dataset.down, 1)));
+    };
+    const save = (L) => { store.set(HOME_KEY, { order: L.order, hidden: [...L.hidden] }); render(); paint(); };
+    const move = (k, d) => { const L = homeLayout(); const i = L.order.indexOf(k), j = i + d; if (j < 0 || j >= L.order.length) return; [L.order[i], L.order[j]] = [L.order[j], L.order[i]]; save(L); };
+    paint();
+    $("#he-ok", root).onclick = closeSheet;
+    $("#he-reset", root).onclick = () => { store.del(HOME_KEY); render(); paint(); toast("Accueil d'origine rétabli"); };
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Vue : Agenda                                                        */
+/* ------------------------------------------------------------------ */
+function viewAgenda() {
+  const m = S.calMonth;
+  const first = new Date(m.getFullYear(), m.getMonth(), 1);
+  const start = addDays(first, -((first.getDay() + 6) % 7));
+  const today = new Date();
+  const days = [];
+  for (let i = 0; i < 42; i++) days.push(addDays(start, i));
+  const evByDay = {};
+  allEvents().forEach((e) => { const k = ymd(new Date(e.start_at)); (evByDay[k] ||= []).push(e); });
+  const tasksByDay = {};
+  S.tasks.filter((t) => t.due_at && !t.done).forEach((t) => { const k = ymd(new Date(t.due_at)); (tasksByDay[k] ||= []).push(t); });
+
+  const sel = S.calSel;
+  const selEvents = (evByDay[ymd(sel)] || []).sort((a, b) => (b.all_day - a.all_day) || a.start_at.localeCompare(b.start_at));
+  const selTasks = tasksByDay[ymd(sel)] || [];
+  const html = `
+    <div class="top"><h1>Agenda</h1><button class="icon-btn" id="today" title="Aujourd'hui">📍</button></div>
+    <div class="chips"><a class="chip-link on" href="#agenda">📅 Calendrier</a><a class="chip-link" href="#planning">🕒 Planning</a></div>
+    <div class="card">
+      <div class="cal-head"><button class="icon-btn" id="prev">‹</button><h2>${esc(fmtMonth.format(m))}</h2><button class="icon-btn" id="next">›</button></div>
+      <div class="cal">
+        ${["L", "M", "M", "J", "V", "S", "D"].map((d) => `<div class="dow">${d}</div>`).join("")}
+        ${days.map((d) => {
+          const evs = evByDay[ymd(d)] || [];
+          const colors = [...new Set(evs.map((e) => personColor(e.owner_id)))].slice(0, 3);
+          if ((tasksByDay[ymd(d)] || []).length && colors.length < 3) colors.push("var(--muted)");
+          return `<button class="day ${d.getMonth() !== m.getMonth() ? "out" : ""} ${sameDay(d, today) ? "today" : ""} ${sameDay(d, sel) ? "sel" : ""}" data-day="${ymd(d)}">
+            ${d.getDate()}<span class="dots">${colors.map((c) => `<span class="dot" style="background:${esc(c)}"></span>`).join("")}</span></button>`;
+        }).join("")}
+      </div>
+    </div>
+    <div class="group-title">${esc(fmtDay.format(sel))}</div>
+    <div class="card">
+      ${selEvents.length ? selEvents.map((e) => eventRow(e)).join("") : `<div class="empty">Aucun événement ce jour-là.</div>`}
+      ${selTasks.length ? `<div class="group-title" style="margin-top:10px">Tâches à faire</div>${selTasks.map(taskRow).join("")}` : ""}
+    </div>
+    <div class="hint" style="text-align:center">
+      <span class="dot" style="background:${esc(S.me.color)}"></span> ${esc(S.me.display_name)}
+      ${S.partner ? `&nbsp; <span class="dot" style="background:${esc(S.partner.color)}"></span> ${esc(S.partner.display_name)}` : ""}
+      &nbsp; <span class="dot" style="background:${BOTH_COLOR}"></span> Nous deux
+    </div>`;
+  return {
+    html, fab: () => eventSheet(null, S.calSel),
+    mount(root) {
+      bindRows(root);
+      $("#prev", root).onclick = () => { S.calMonth = new Date(m.getFullYear(), m.getMonth() - 1, 1); render(); };
+      $("#next", root).onclick = () => { S.calMonth = new Date(m.getFullYear(), m.getMonth() + 1, 1); render(); };
+      $("#today", root).onclick = () => { S.calMonth = startOfDay(new Date()); S.calSel = startOfDay(new Date()); render(); };
+      $$("[data-day]", root).forEach((b) => (b.onclick = () => {
+        const [y, mo, d] = b.dataset.day.split("-").map(Number);
+        S.calSel = new Date(y, mo - 1, d);
+        if (mo - 1 !== m.getMonth()) S.calMonth = new Date(y, mo - 1, 1);
+        render();
+      }));
+    },
+  };
+}
+
+function eventSheet(ev, defaultDay, preset = {}) {
+  const isNew = !ev;
+  const d = ev ? new Date(ev.start_at) : preset.start ? new Date(preset.start) : (() => { const x = new Date(defaultDay || new Date()); const n = new Date(); x.setHours(n.getHours() + 1, 0, 0, 0); return x; })();
+  const end = ev?.end_at ? new Date(ev.end_at) : null;
+  const who = ev ? (ev.owner_id ?? "both") : (preset.who ?? "both");
+  ev = ev || (preset.title || preset.all_day ? { title: preset.title, all_day: preset.all_day, _p: true } : null);
+  const rem = ev?.remind_minutes ?? (isNew ? 30 : "none");
+  openSheet(`
+    <h3>${isNew ? "Nouvel événement" : "Modifier l'événement"}</h3>
+    <form id="f">
+      <label class="f">Titre</label><input name="title" required value="${esc(ev?.title || "")}" placeholder="Ex : Rendez-vous chez le notaire">
+      <label class="f">Pour qui ?</label>${segHTML("who", whoOptions(), who)}
+      <label class="f">Date</label><input type="date" name="date" required value="${ymd(d)}">
+      <div class="switch"><span>Toute la journée</span><input type="checkbox" name="all_day" ${ev?.all_day ? "checked" : ""}></div>
+      <div class="two" id="times" ${ev?.all_day ? 'style="display:none"' : ""}>
+        <div><label class="f">Début</label><input type="time" name="start" value="${hm(d)}"></div>
+        <div><label class="f">Fin (facultatif)</label><input type="time" name="end" value="${end ? hm(end) : ""}"></div>
+      </div>
+      <label class="f">Rappel (notification)</label>
+      <select name="remind">${[["none", "Pas de rappel"], [0, "À l'heure"], [15, "15 min avant"], [30, "30 min avant"], [60, "1 h avant"], [120, "2 h avant"], [1440, "La veille"]].map(([v, l]) => `<option value="${v}" ${String(v) === String(rem) ? "selected" : ""}>${l}</option>`).join("")}</select>
+      <div class="switch"><span>⏳ Compte à rebours sur l'accueil<br><small class="hint">Ex. « Vacances dans 12 jours »</small></span><input type="checkbox" name="countdown" ${ev?.countdown ? "checked" : ""}></div>
+      <label class="f">Lieu</label><input name="location" value="${esc(ev?.location || "")}" placeholder="Facultatif">
+      <label class="f">Notes</label><textarea name="notes" placeholder="Facultatif">${esc(ev?.notes || "")}</textarea>
+      <button class="btn" type="submit">${isNew ? "Ajouter" : "Enregistrer"}</button>
+      ${isNew ? "" : `<button class="btn danger" type="button" id="del">Supprimer</button>`}
+    </form>`, (root) => {
+    bindSegs(root);
+    const f = $("#f", root);
+    f.all_day.onchange = () => ($("#times", root).style.display = f.all_day.checked ? "none" : "");
+    if (isNew) setTimeout(() => f.title.focus(), 150);
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      const allDay = f.all_day.checked;
+      const whoV = segVal(root, "who");
+      const startIso = fromInputs(f.date.value, allDay ? "08:00" : f.start.value || "09:00");
+      let endIso = !allDay && f.end.value ? fromInputs(f.date.value, f.end.value) : null;
+      if (endIso && endIso < startIso) endIso = null;
+      const row = {
+        title: f.title.value.trim(), start_at: startIso, end_at: endIso, all_day: allDay,
+        owner_id: whoV === "both" ? null : whoV, location: f.location.value.trim() || null, notes: f.notes.value.trim() || null,
+        remind_minutes: f.remind.value === "none" ? null : Number(f.remind.value), reminded: false, countdown: f.countdown.checked,
+      };
+      closeSheet();
+      if (isNew) await safe(() => api.insert("events", { household_id: S.household.id, ...row }), "📅 Événement ajouté");
+      else await safe(() => api.update("events", ev.id, row), "Enregistré");
+      S.calSel = startOfDay(new Date(row.start_at));
+      S.calMonth = new Date(S.calSel.getFullYear(), S.calSel.getMonth(), 1);
+    };
+    $("#del", root)?.addEventListener("click", async () => { if (confirm("Supprimer cet événement ?")) { closeSheet(); await safe(() => api.remove("events", ev.id), "Supprimé"); } });
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Vue : Tâches                                                        */
+/* ------------------------------------------------------------------ */
+function viewTasks() {
+  const f = S.taskFilter;
+  const keep = (t) => f === "all" || (f === "both" ? t.assignee_id == null : t.assignee_id === f);
+  const list = S.tasks.filter(keep);
+  const open = list.filter((t) => !t.done);
+  const now = new Date(), sod = startOfDay(now), eod = addDays(sod, 1);
+  const isLate = (t) => t.due_at && new Date(t.due_at) < (hasTime(t.due_at) ? now : sod);
+  const sortDue = (a, b) => a.due_at.localeCompare(b.due_at) || b.priority - a.priority;
+  const groups = [
+    ["En retard", open.filter(isLate).sort(sortDue), "late"],
+    ["Aujourd'hui", open.filter((t) => t.due_at && !isLate(t) && new Date(t.due_at) < eod).sort(sortDue)],
+    ["À venir", open.filter((t) => t.due_at && new Date(t.due_at) >= eod).sort(sortDue)],
+    ["Sans date", open.filter((t) => !t.due_at).sort((a, b) => b.priority - a.priority || (a.created_at || "").localeCompare(b.created_at || ""))],
+  ];
+  const done = list.filter((t) => t.done).sort((a, b) => (b.done_at || "").localeCompare(a.done_at || ""));
+  const chips = [["all", "Tout"], ...S.members.map((m) => [m.id, `<span class="dot" style="background:${esc(m.color)}"></span>${esc(m.display_name)}`]), ["both", `<span class="dot" style="background:${BOTH_COLOR}"></span>Nous deux`]];
+  const html = `
+    <div class="top"><div><h1>Tâches</h1><div class="sub">${open.length} à faire</div></div></div>
+    <div class="chips">${chips.map(([v, l]) => `<button data-f="${esc(v)}" class="${f === v ? "on" : ""}">${l}</button>`).join("")}</div>
+    ${groups.filter((g) => g[1].length).map(([title, items, cls]) => `<div class="group-title ${cls || ""}">${title} · ${items.length}</div><div class="card">${items.map(taskRow).join("")}</div>`).join("")}
+    ${!open.length ? `<div class="card"><div class="empty">Aucune tâche ici. Appuie sur + pour en ajouter une.</div></div>` : ""}
+    ${done.length ? `<button class="link" id="show-done" style="margin:14px 4px">${S.showDone ? "▾" : "▸"} Terminées (${done.length})</button>
+      ${S.showDone ? `<div class="card">${done.slice(0, 30).map(taskRow).join("")}</div>${done.length ? `<button class="btn ghost" id="purge">🧹 Effacer les tâches terminées</button>` : ""}` : ""}` : ""}`;
+  return {
+    html, fab: () => taskSheet(null),
+    mount(root) {
+      bindRows(root);
+      $$("[data-f]", root).forEach((b) => (b.onclick = () => { S.taskFilter = b.dataset.f; render(); }));
+      $("#show-done", root)?.addEventListener("click", () => { S.showDone = !S.showDone; render(); });
+      $("#purge", root)?.addEventListener("click", async () => { if (confirm(`Effacer ${done.length} tâche(s) terminée(s) ?`)) await safe(() => api.remove("tasks", done.map((t) => t.id)), "Nettoyé 🧹"); });
+    },
+  };
+}
+
+async function toggleTask(t) {
+  if (!t) return;
+  if (!t.done && t.recurrence !== "none") {
+    const next = nextDue(t.due_at, t.recurrence, t.rec_interval);
+    await safe(() => api.update("tasks", t.id, { done_at: new Date().toISOString(), done_by: S.me.id, due_at: next, remind_sent: false }), `🔁 Fait ! Prochaine fois : ${dueLabel(next)}`);
+    return;
+  }
+  const done = !t.done;
+  await safe(() => api.update("tasks", t.id, { done, done_at: done ? new Date().toISOString() : null, done_by: done ? S.me.id : null }), done ? "✅ Bien joué !" : null);
+}
+
+function taskSheet(t, preset = {}) {
+  const isNew = !t;
+  t = t || (Object.keys(preset).length ? { ...preset, _preset: true } : null);
+  const who = t ? (t.assignee_id ?? "both") : (S.taskFilter !== "all" ? S.taskFilter : S.me.id);
+  const due = t?.due_at ? new Date(t.due_at) : null;
+  openSheet(`
+    <h3>${isNew ? "Nouvelle tâche" : "Modifier la tâche"}</h3>
+    <form id="f">
+      <label class="f">Quoi ?</label><input name="title" required value="${esc(t?.title || "")}" placeholder="Ex : Appeler le plombier">
+      <label class="f">Qui s'en occupe ?</label>${segHTML("who", whoOptions(), who)}
+      <label class="f">Échéance</label>
+      <div class="chips" id="quick-due">
+        <button type="button" data-d="0">Aujourd'hui</button><button type="button" data-d="1">Demain</button>
+        <button type="button" data-d="7">Dans 1 semaine</button><button type="button" data-d="x">Pas de date</button>
+      </div>
+      <div class="two">
+        <div><input type="date" name="date" value="${due ? ymd(due) : ""}"></div>
+        <div><input type="time" name="time" value="${due && hasTime(t.due_at) ? hm(due) : ""}" placeholder="Heure"></div>
+      </div>
+      <div class="hint">Avec une heure, vous recevez une notification à ce moment-là.</div>
+      <label class="f">Priorité</label>${segHTML("prio", [[0, "Basse"], [1, "Normale"], [2, "🔴 Haute"]], t?.priority ?? 1)}
+      <label class="f">Répéter</label>
+      <div class="two">
+        <select name="rec">${Object.entries(REC_LABEL).map(([v, l]) => `<option value="${v}" ${v === (t?.recurrence || "none") ? "selected" : ""}>${l}</option>`).join("")}</select>
+        <label class="every" id="every" ${!t?.recurrence || t.recurrence === "none" ? 'style="visibility:hidden"' : ""}>tous les <input type="number" name="every" min="1" max="60" value="${t?.rec_interval || 1}"></label>
+      </div>
+      <label class="f">Notes</label><textarea name="notes" placeholder="Facultatif">${esc(t?.notes || "")}</textarea>
+      <button class="btn" type="submit">${isNew ? "Ajouter" : "Enregistrer"}</button>
+      ${isNew ? "" : `<button class="btn danger" type="button" id="del">Supprimer</button>`}
+    </form>`, (root) => {
+    bindSegs(root);
+    const f = $("#f", root);
+    if (isNew && !t?._preset) setTimeout(() => f.title.focus(), 150);
+    f.rec.onchange = () => ($("#every", root).style.visibility = f.rec.value === "none" ? "hidden" : "visible");
+    $$("#quick-due button", root).forEach((b) => (b.onclick = () => {
+      if (b.dataset.d === "x") { f.date.value = ""; f.time.value = ""; } else f.date.value = ymd(addDays(new Date(), Number(b.dataset.d)));
+    }));
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      const whoV = segVal(root, "who");
+      const row = {
+        title: f.title.value.trim(), assignee_id: whoV === "both" ? null : whoV,
+        due_at: fromInputs(f.date.value, f.time.value), priority: Number(segVal(root, "prio")),
+        recurrence: f.rec.value, rec_interval: Math.max(1, Number(f.every.value) || 1), notes: f.notes.value.trim() || null, remind_sent: false,
+        category: t?.category || null,
+      };
+      if (row.recurrence !== "none" && !row.due_at) row.due_at = fromInputs(ymd(new Date()), null);
+      closeSheet();
+      if (isNew) await safe(() => api.insert("tasks", { household_id: S.household.id, done: false, ...row }), "📝 Tâche ajoutée");
+      else await safe(() => api.update("tasks", t.id, row), "Enregistré");
+    };
+    $("#del", root)?.addEventListener("click", async () => { if (confirm("Supprimer cette tâche ?")) { closeSheet(); await safe(() => api.remove("tasks", t.id), "Supprimée"); } });
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Vue : Courses                                                       */
+/* ------------------------------------------------------------------ */
+const FREQ = "nousdeux-frequents";
+function bumpFrequent(name) { const f = store.get(FREQ, {}); const k = name.trim(); f[k] = (f[k] || 0) + 1; store.set(FREQ, f); }
+
+function viewShopping() {
+  const lists = [...S.shopping_lists].sort((a, b) => a.position - b.position);
+  const list = lists.find((l) => l.id === S.listId);
+  const items = S.shopping_items.filter((i) => i.list_id === S.listId);
+  const todo = items.filter((i) => !i.checked);
+  const inCart = items.filter((i) => i.checked);
+  const byRayon = {};
+  todo.forEach((i) => (byRayon[i.category] ||= []).push(i));
+  const order = (r) => { const i = RAYON_NAMES.indexOf(r); return i < 0 ? 99 : i; };
+  const current = new Set(items.map((i) => i.name.toLowerCase()));
+  const freq = Object.entries(store.get(FREQ, {})).filter(([n]) => !current.has(n.toLowerCase())).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([n]) => n);
+  const itemRow = (i) => `<div class="item ${i.checked ? "checked" : ""}">
+      <button class="check ${i.checked ? "on" : ""}" data-it="${i.id}">${i.checked ? "✓" : ""}</button>
+      <div class="name" data-it="${i.id}">${esc(i.name)} ${i.qty ? `<span class="qty">· ${esc(i.qty)}</span>` : ""}</div>
+      ${i.created_by && i.created_by !== S.me.id ? `<span class="dot" title="Ajouté par ${esc(personName(i.created_by))}" style="background:${esc(personColor(i.created_by))}"></span>` : ""}
+      <button class="mini-btn" data-edit-it="${i.id}">✏️</button></div>`;
+
+  const html = `
+    <div class="top"><div><h1>Courses</h1><div class="sub">${todo.length} à acheter${inCart.length ? ` · ${inCart.length} dans le caddie` : ""}</div></div>
+      ${list ? `<button class="icon-btn" id="list-menu" title="Gérer la liste">⋯</button>` : ""}</div>
+    <div class="chips">${lists.map((l) => {
+      const n = S.shopping_items.filter((i) => i.list_id === l.id && !i.checked).length;
+      return `<button data-list="${l.id}" class="${l.id === S.listId ? "on" : ""}">${esc(l.icon)} ${esc(l.name)}${n ? ` · ${n}` : ""}</button>`;
+    }).join("")}<button id="new-list">＋ Liste</button></div>
+    ${list ? `
+      <form class="add-bar" id="add-form"><input id="add-item" autocomplete="off" placeholder="Ajouter… (ex : 2 baguettes)" enterkeyhint="done"><button aria-label="Ajouter">+</button></form>
+      ${freq.length ? `<div class="suggest">${freq.map((n) => `<button data-sug="${esc(n)}">＋ ${esc(n)}</button>`).join("")}</div>` : ""}
+      ${Object.keys(byRayon).sort((a, b) => order(a) - order(b)).map((r) => `<div class="group-title">${esc(r)}</div><div class="card">${byRayon[r].map(itemRow).join("")}</div>`).join("")}
+      ${!todo.length ? `<div class="card"><div class="empty">La liste est vide 🎉</div></div>` : ""}
+      ${inCart.length ? `<div class="group-title">Dans le caddie · ${inCart.length}</div><div class="card">${inCart.map(itemRow).join("")}</div>
+        <button class="btn ghost" id="clear">🧹 Retirer les ${inCart.length} article(s) cochés</button>` : ""}`
+    : `<div class="card"><div class="empty">Crée ta première liste avec « ＋ Liste ».</div></div>`}`;
+
+  return {
+    html,
+    mount(root) {
+      $$("[data-list]", root).forEach((b) => (b.onclick = () => { S.listId = b.dataset.list; render(); }));
+      $("#new-list", root).onclick = () => listSheet(null);
+      $("#list-menu", root)?.addEventListener("click", () => listSheet(list));
+      const form = $("#add-form", root);
+      if (form) form.onsubmit = async (e) => {
+        e.preventDefault();
+        const input = $("#add-item", root);
+        const raw = input.value.trim(); if (!raw) return;
+        input.value = "";
+        for (const part of raw.split(/\s*[,;]\s*/).filter(Boolean)) {
+          const { qty, name } = parseItem(part);
+          bumpFrequent(name);
+          await safe(() => api.insert("shopping_items", { household_id: S.household.id, list_id: S.listId, name, qty, category: guessRayon(name), checked: false }));
+        }
+        setTimeout(() => $("#add-item")?.focus(), 50);
+      };
+      $$("[data-sug]", root).forEach((b) => (b.onclick = () => {
+        const name = b.dataset.sug; bumpFrequent(name);
+        safe(() => api.insert("shopping_items", { household_id: S.household.id, list_id: S.listId, name, qty: null, category: guessRayon(name), checked: false }));
+      }));
+      $$("[data-it]", root).forEach((el) => (el.onclick = () => {
+        const it = S.shopping_items.find((i) => i.id === el.dataset.it);
+        if (it) safe(() => api.update("shopping_items", it.id, { checked: !it.checked }));
+      }));
+      $$("[data-edit-it]", root).forEach((el) => (el.onclick = () => itemSheet(S.shopping_items.find((i) => i.id === el.dataset.editIt))));
+      $("#clear", root)?.addEventListener("click", () => safe(() => api.remove("shopping_items", inCart.map((i) => i.id)), "Caddie vidé 🧹"));
+    },
+  };
+}
+
+function itemSheet(it) {
+  if (!it) return;
+  openSheet(`
+    <h3>Modifier l'article</h3>
+    <form id="f">
+      <label class="f">Article</label><input name="name" required value="${esc(it.name)}">
+      <label class="f">Quantité</label><input name="qty" value="${esc(it.qty || "")}" placeholder="Ex : 2, 1 kg, 1 paquet">
+      <label class="f">Rayon</label><select name="cat">${RAYON_NAMES.map((r) => `<option ${r === it.category ? "selected" : ""}>${esc(r)}</option>`).join("")}</select>
+      <label class="f">Liste</label><select name="list">${S.shopping_lists.map((l) => `<option value="${l.id}" ${l.id === it.list_id ? "selected" : ""}>${esc(l.icon + " " + l.name)}</option>`).join("")}</select>
+      <button class="btn" type="submit">Enregistrer</button>
+      <button class="btn danger" type="button" id="del">Supprimer</button>
+    </form>`, (root) => {
+    const f = $("#f", root);
+    f.onsubmit = async (e) => {
+      e.preventDefault(); closeSheet();
+      await safe(() => api.update("shopping_items", it.id, { name: f.name.value.trim(), qty: f.qty.value.trim() || null, category: f.cat.value, list_id: f.list.value }));
+    };
+    $("#del", root).onclick = async () => { closeSheet(); await safe(() => api.remove("shopping_items", it.id)); };
+  });
+}
+
+function listSheet(list) {
+  const isNew = !list;
+  const icons = ["🛒", "🔧", "💊", "🏠", "🎁", "🐶", "👶", "🌱", "🍷", "📦"];
+  openSheet(`
+    <h3>${isNew ? "Nouvelle liste" : "Gérer la liste"}</h3>
+    <form id="f">
+      <label class="f">Nom</label><input name="name" required value="${esc(list?.name || "")}" placeholder="Ex : Leroy Merlin, Cadeaux de Noël…">
+      <label class="f">Icône</label>${segHTML("icon", icons.map((i) => [i, i]), list?.icon || "🛒")}
+      <button class="btn" type="submit">${isNew ? "Créer" : "Enregistrer"}</button>
+      ${isNew ? "" : `<button class="btn danger" type="button" id="del">Supprimer la liste et ses articles</button>`}
+    </form>`, (root) => {
+    bindSegs(root);
+    const f = $("#f", root);
+    f.onsubmit = async (e) => {
+      e.preventDefault(); closeSheet();
+      const row = { name: f.name.value.trim(), icon: segVal(root, "icon") };
+      if (isNew) {
+        const r = await safe(() => api.insert("shopping_lists", { household_id: S.household.id, position: S.shopping_lists.length, ...row }));
+        if (r) S.listId = r.id;
+      } else await safe(() => api.update("shopping_lists", list.id, row));
+    };
+    $("#del", root)?.addEventListener("click", async () => {
+      if (!confirm(`Supprimer la liste « ${list.name} » ?`)) return;
+      closeSheet();
+      const ids = S.shopping_items.filter((i) => i.list_id === list.id).map((i) => i.id);
+      if (ids.length) await safe(() => api.remove("shopping_items", ids));
+      await safe(() => api.remove("shopping_lists", list.id), "Liste supprimée");
+    });
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Version 1.2 : Plus · Petits mots · Moments · Maison · Coffre        */
+/* ------------------------------------------------------------------ */
+const SD_ICON = { anniv: "🎂", mariage: "💍", fete: "🎉", autre: "⭐" };
+const SD_LABEL = { anniv: "Anniversaire", mariage: "Mariage", fete: "Fête", autre: "Autre" };
+const WISH_KIND = { resto: ["🍽️", "Restos"], sortie: ["🎟️", "Sorties"], weekend: ["🧳", "Week-ends"], film: ["🎬", "Films & séries"], cadeau: ["🎁", "Idées cadeaux"], autre: ["✨", "Autres"] };
+const VAULT_CAT = { wifi: ["📶", "Wifi"], contact: ["📞", "Contacts"], contrat: ["📄", "Contrats"], document: ["🪪", "Papiers"], garantie: ["🧾", "Garanties"], autre: ["📌", "Autre"] };
+const NOTE_COLORS = ["#ffe58f", "#ffc9de", "#b7eb8f", "#bae0ff", "#d3adf7"];
+const fmtDM = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long" });
+const fmtDMY = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long", year: "numeric" });
+const back = (title, sub = "") => `<div class="top"><div class="back-title"><a class="icon-btn" href="#plus" aria-label="Retour">‹</a><div><h1>${title}</h1>${sub ? `<div class="sub">${sub}</div>` : ""}</div></div></div>`;
+S.momentsTab = "envies"; S.wishKind = "all"; S.vaultCat = "all";
+
+const unreadNotes = () => (S.love_notes || []).filter((n) => n.from_id !== S.me?.id && !n.read_at).length;
+function nextOcc(d) {
+  const t = startOfDay(new Date());
+  for (const y of [t.getFullYear(), t.getFullYear() + 1]) {
+    const x = new Date(y, d.month - 1, Math.min(d.day, new Date(y, d.month, 0).getDate()));
+    if (x >= t) return x;
+  }
+}
+const daysUntil = (date) => Math.round((startOfDay(date) - startOfDay(new Date())) / 86400000);
+const inLabel = (n) => (n === 0 ? "Aujourd'hui !" : n === 1 ? "Demain" : `Dans ${n} j`);
+const visibleDates = () => (S.special_dates || []).filter((d) => !d.only_me || d.created_by === S.me.id);
+const dateFromYMD = (v) => { const [y, m, d] = v.split("-").map(Number); return new Date(y, m - 1, d); };
+
+/* Blocs de la page d'accueil (v1.8 : personnalisable) */
+function blockPushInvite() {
+  if (api.demo || !PUSH_OK || !S.push.checked || S.push.subscribed || Notification.permission !== "default" || store.get("nousdeux-push-later", false)) return "";
+  return `<div class="card push-invite"><h2>🔔 Active les notifications</h2><p class="hint" style="margin:0 0 10px">Sois prévenu quand ${esc(S.partner?.display_name || "l'autre")} ajoute une course, t'écrit un petit mot ou te confie une tâche.</p>
+      <div class="two"><button class="btn ghost" id="push-later" style="margin:0">Plus tard</button><button class="btn" id="push-on" style="margin:0">Activer</button></div></div>`;
+}
+function blockNote() {
+  const note = (S.love_notes || []).filter((n) => n.from_id !== S.me.id && !n.read_at).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+  return note ? `<a class="note-banner" href="#mots" style="background:${esc(note.color)}"><small>💌 Petit mot de ${esc(personName(note.from_id))}</small><div>${esc(note.body)}</div></a>` : "";
+}
+function blockReminders() {
+  const soon = visibleDates().map((d) => ({ d, n: daysUntil(nextOcc(d)) })).filter((x) => x.n <= 14).sort((a, b) => a.n - b.n);
+  const exp = (S.vault_items || []).filter((v) => v.expires_on).map((v) => ({ v, n: daysUntil(dateFromYMD(v.expires_on)) })).filter((x) => x.n <= 30).sort((a, b) => a.n - b.n);
+  if (!soon.length && !exp.length) return "";
+  return `<div class="card"><h2>🔔 À ne pas oublier</h2>
+      ${soon.map(({ d, n }) => `<a class="row" href="#moments" style="color:inherit;text-decoration:none"><div class="time">${SD_ICON[d.kind] || "⭐"}</div><div class="main"><div class="title">${esc(d.title)}</div><div class="meta">${esc(fmtDM.format(nextOcc(d)))}${d.only_me ? " · 🤫 surprise" : ""}</div></div><span class="chip ${n <= 2 ? "late" : ""}">${inLabel(n)}</span></a>`).join("")}
+      ${exp.map(({ v, n }) => `<a class="row" href="#coffre" style="color:inherit;text-decoration:none"><div class="time">${VAULT_CAT[v.category]?.[0] || "📌"}</div><div class="main"><div class="title">${esc(v.title)}</div><div class="meta">Expire le ${esc(fmtDMY.format(dateFromYMD(v.expires_on)))}</div></div><span class="chip ${n <= 7 ? "late" : ""}">${n < 0 ? "Expiré" : inLabel(n)}</span></a>`).join("")}
+    </div>`;
+}
+
+/* ---------- Plus ---------- */
+function viewPlus() {
+  const unread = unreadNotes();
+  const wishes = (S.wishes || []).filter((w) => !w.done).length;
+  const house = S.tasks.filter((t) => t.category === "maison" && !t.done).length;
+  const vault = (S.vault_items || []).length;
+  const soon = visibleDates().filter((d) => daysUntil(nextOcc(d)) <= 14).length;
+  const tile = (href, icon, title, sub, badge) => `<a class="tile" href="#${href}"><span class="ic">${icon}</span><b>${title}</b><small>${sub}</small>${badge ? `<i class="badge">${badge}</i>` : ""}</a>`;
+  return {
+    html: `<div class="top"><h1>Plus</h1></div>
+      <div class="tiles">
+        ${tile("mots", "💌", "Petits mots", unread ? `${unread} non lu${unread > 1 ? "s" : ""}` : "Le tableau du frigo", unread)}
+        ${tile("moments", "💞", "Moments à deux", `${wishes} envie${wishes > 1 ? "s" : ""}${soon ? ` · ${soon} date${soon > 1 ? "s" : ""} proche${soon > 1 ? "s" : ""}` : ""}`)}
+        ${tile("maison", "🏠", "Rappels maison", `${house} rappel${house > 1 ? "s" : ""}`)}
+        ${tile("coffre", "🗂️", "Coffre à infos", `${vault} fiche${vault > 1 ? "s" : ""}`)}
+        ${tile("agendas", "📅", "Google & Apple", "Connecter vos agendas")}
+        ${tile("raccourcis", "📲", "Raccourcis", "Écran d'accueil")}
+        ${tile("recherche", "🔎", "Rechercher", "Dans toute l'appli")}
+        ${tile("activite", "📰", "Fil d'activité", "Qui a fait quoi")}
+        ${tile("listes", "📋", "Listes modèles", "Valise, vacances…")}
+        ${tile("sauvegarde", "💾", "Sauvegarde", backupLabel(), backupLate() ? "!" : 0)}
+        ${tile("notifications", "🔔", "Notifications", notifSummary())}
+        ${tile("reglages", "⚙️", "Réglages", "Profil, apparence")}
+      </div>`,
+  };
+}
+
+/* ---------- Petits mots ---------- */
+function viewNotes() {
+  const notes = [...(S.love_notes || [])].sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const quick = ["Je t'aime ❤️", "Bonne journée ☀️", "Pense au pain 🥖", "Je rentre tard 🌙", "Merci 🙏", "Tu me manques 🥰"];
+  let color = NOTE_COLORS[Math.floor(Math.random() * NOTE_COLORS.length)];
+  return {
+    html: `${back("Petits mots", `Pour ${esc(S.partner?.display_name || "l'autre")} · une notif part à chaque mot`)}
+      <div class="card">
+        <textarea id="note" maxlength="500" placeholder="Écris un petit mot…" style="background:${color}"></textarea>
+        <div class="suggest" style="margin-top:8px">${quick.map((q) => `<button data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div>
+        <div class="note-actions"><div class="colors">${NOTE_COLORS.map((c) => `<button data-c="${c}" class="${c === color ? "on" : ""}" style="background:${c}"></button>`).join("")}</div>
+        <button class="btn" id="send" style="width:auto;margin:0;padding:12px 20px">Envoyer 💌</button></div>
+      </div>
+      <div class="board">${notes.length ? notes.map((n, i) => `
+        <div class="sticky ${n.from_id !== S.me.id && !n.read_at ? "new" : ""}" style="background:${esc(n.color)};--r:${(i % 3 - 1) * 1.2}deg">
+          <button class="x" data-del="${n.id}" aria-label="Effacer">✕</button>
+          <div class="body">${esc(n.body)}</div>
+          <small>— ${esc(personName(n.from_id))} · ${esc(ago(n.created_at))}</small>
+        </div>`).join("") : `<div class="empty">Aucun petit mot pour l'instant. Lance-toi ! 😊</div>`}</div>`,
+    mount(root) {
+      const ta = $("#note", root);
+      $$("[data-c]", root).forEach((b) => (b.onclick = () => { color = b.dataset.c; ta.style.background = color; $$("[data-c]", root).forEach((x) => x.classList.toggle("on", x === b)); }));
+      $$("[data-q]", root).forEach((b) => (b.onclick = () => { ta.value = (ta.value ? ta.value + " " : "") + b.dataset.q; ta.focus(); }));
+      $("#send", root).onclick = async () => {
+        const body = ta.value.trim(); if (!body) return toast("Écris d'abord ton petit mot 😉");
+        ta.value = "";
+        await safe(() => api.insert("love_notes", { household_id: S.household.id, from_id: S.me.id, body, color }), api.demo ? null : "💌 Envoyé !");
+      };
+      $$("[data-del]", root).forEach((b) => (b.onclick = () => { if (confirm("Effacer ce petit mot ?")) safe(() => api.remove("love_notes", b.dataset.del)); }));
+      const unread = (S.love_notes || []).filter((n) => n.from_id !== S.me.id && !n.read_at);
+      if (unread.length) setTimeout(() => unread.forEach((n) => api.update("love_notes", n.id, { read_at: new Date().toISOString() }).catch(() => {})), 1500);
+    },
+  };
+}
+
+/* ---------- Moments à deux ---------- */
+function viewMoments() {
+  const tab = S.momentsTab;
+  let html = back("Moments à deux") + `<div class="chips"><button data-tab="envies" class="${tab === "envies" ? "on" : ""}">💡 Nos envies</button><button data-tab="dates" class="${tab === "dates" ? "on" : ""}">🎂 Dates importantes</button></div>`;
+  if (tab === "envies") {
+    const k = S.wishKind;
+    const all = (S.wishes || []).filter((w) => k === "all" || w.kind === k);
+    const todo = all.filter((w) => !w.done), done = all.filter((w) => w.done);
+    const row = (w) => `<div class="row ${w.done ? "done" : ""}">
+        <button class="check ${w.done ? "on" : ""}" data-wdone="${w.id}">${w.done ? "✓" : ""}</button>
+        <div class="main" data-wedit="${w.id}"><div class="title">${WISH_KIND[w.kind]?.[0] || "✨"} ${esc(w.title)}</div>
+          <div class="meta">${w.private_to ? "🔒 Secret · " : ""}${esc(w.notes || "")}${w.created_by !== S.me.id ? ` · idée de ${esc(personName(w.created_by))}` : ""}</div></div>
+        ${w.link && /^https?:\/\//i.test(w.link) ? `<a class="mini-btn" href="${esc(w.link)}" target="_blank" rel="noopener">↗</a>` : ""}</div>`;
+    html += `<div class="chips">${[["all", "Tout"], ...Object.entries(WISH_KIND).map(([v, [i, l]]) => [v, `${i} ${l}`])].map(([v, l]) => `<button data-wk="${v}" class="${k === v ? "on" : ""}">${l}</button>`).join("")}</div>
+      <button class="btn ghost" id="random">🎲 On fait quoi ? (au hasard)</button>
+      <div class="card" style="margin-top:14px">${todo.length ? todo.map(row).join("") : `<div class="empty">Aucune envie ici. Ajoute un resto, une sortie, un week-end…</div>`}</div>
+      ${done.length ? `<div class="group-title">Déjà fait · ${done.length}</div><div class="card">${done.map(row).join("")}</div>` : ""}
+      <p class="hint">🎁 Les <b>idées cadeaux</b> sont secrètes : seule la personne qui les écrit peut les voir.</p>`;
+  } else {
+    const list = visibleDates().map((d) => ({ d, next: nextOcc(d) })).sort((a, b) => a.next - b.next);
+    html += `<div class="card">${list.length ? list.map(({ d, next }) => {
+      const n = daysUntil(next);
+      return `<div class="row" data-dedit="${d.id}"><div class="time" style="font-size:22px">${SD_ICON[d.kind] || "⭐"}</div>
+        <div class="main"><div class="title">${esc(d.title)}</div>
+          <div class="meta">${esc(fmtDM.format(next))}${d.year ? ` · ${next.getFullYear() - d.year} ans` : ""} · rappel ${d.remind_days} j avant${d.only_me ? " · 🤫 pour moi seul" : ""}</div></div>
+        <span class="chip ${n <= 7 ? "late" : ""}">${inLabel(n)}</span></div>`;
+    }).join("") : `<div class="empty">Ajoute vos anniversaires, votre anniversaire de mariage, les fêtes…</div>`}</div>
+      <p class="hint">🔔 Vous recevez une notification <b>quelques jours avant</b> (pour prévoir un cadeau), la veille, puis le jour J. Avec « 🤫 pour moi seul », seule la personne qui a créé la date est prévenue : pratique pour l'anniversaire de l'autre !</p>`;
+  }
+  return {
+    html, fab: () => (S.momentsTab === "envies" ? wishSheet(null) : dateSheet(null)),
+    mount(root) {
+      $$("[data-tab]", root).forEach((b) => (b.onclick = () => { S.momentsTab = b.dataset.tab; render(); }));
+      $$("[data-wk]", root).forEach((b) => (b.onclick = () => { S.wishKind = b.dataset.wk; render(); }));
+      $$("[data-wdone]", root).forEach((b) => (b.onclick = () => { const w = S.wishes.find((x) => x.id === b.dataset.wdone); safe(() => api.update("wishes", w.id, { done: !w.done }), !w.done ? "✅ Super, c'est fait !" : null); }));
+      $$("[data-wedit]", root).forEach((b) => (b.onclick = () => wishSheet(S.wishes.find((x) => x.id === b.dataset.wedit))));
+      $$("[data-dedit]", root).forEach((b) => (b.onclick = () => dateSheet(S.special_dates.find((x) => x.id === b.dataset.dedit))));
+      $("#random", root)?.addEventListener("click", function pick() {
+        const pool = (S.wishes || []).filter((w) => !w.done && w.kind !== "cadeau" && (S.wishKind === "all" || w.kind === S.wishKind));
+        if (!pool.length) return toast("Ajoute d'abord quelques envies 😉");
+        const w = pool[Math.floor(Math.random() * pool.length)];
+        openSheet(`<div class="random"><div class="big">${WISH_KIND[w.kind]?.[0] || "✨"}</div><h3>${esc(w.title)}</h3><p class="hint">${esc(w.notes || "")}</p>
+          <button class="btn" id="again">🎲 Une autre idée</button><button class="btn ghost" id="ok">C'est parti !</button></div>`, (r) => {
+          $("#again", r).onclick = pick; $("#ok", r).onclick = closeSheet;
+        });
+      });
+    },
+  };
+}
+
+function wishSheet(w) {
+  const isNew = !w;
+  openSheet(`<h3>${isNew ? "Nouvelle envie" : "Modifier"}</h3>
+    <form id="f">
+      <label class="f">Type</label>${segHTML("kind", Object.entries(WISH_KIND).map(([v, [i, l]]) => [v, `${i} ${l.split(" ")[0]}`]), w?.kind || (S.wishKind !== "all" ? S.wishKind : "resto"))}
+      <label class="f">Quoi ?</label><input name="title" required value="${esc(w?.title || "")}" placeholder="Ex : Le restaurant italien du centre">
+      <label class="f">Détails</label><input name="notes" value="${esc(w?.notes || "")}" placeholder="Facultatif">
+      <label class="f">Lien (site, réservation…)</label><input name="link" type="url" value="${esc(w?.link || "")}" placeholder="https://…">
+      <div class="switch"><span>🔒 Secret (visible seulement par moi)<br><small class="hint">Idéal pour les idées cadeaux</small></span><input type="checkbox" name="secret" ${w?.private_to ? "checked" : ""}></div>
+      <button class="btn" type="submit">${isNew ? "Ajouter" : "Enregistrer"}</button>
+      ${isNew ? "" : `<button class="btn danger" type="button" id="del">Supprimer</button>`}
+    </form>`, (root) => {
+    bindSegs(root);
+    const f = $("#f", root);
+    $('.seg[data-seg="kind"]', root).addEventListener("change", () => { if (isNew) f.secret.checked = segVal(root, "kind") === "cadeau"; });
+    if (isNew) { f.secret.checked = segVal(root, "kind") === "cadeau"; setTimeout(() => f.title.focus(), 150); }
+    f.onsubmit = async (e) => {
+      e.preventDefault(); closeSheet();
+      const row = { kind: segVal(root, "kind"), title: f.title.value.trim(), notes: f.notes.value.trim() || null, link: f.link.value.trim() || null, private_to: f.secret.checked ? S.me.id : null };
+      if (isNew) await safe(() => api.insert("wishes", { household_id: S.household.id, done: false, ...row }), row.private_to ? "🔒 Ajouté (secret)" : "💡 Ajouté");
+      else await safe(() => api.update("wishes", w.id, row), "Enregistré");
+    };
+    $("#del", root)?.addEventListener("click", () => { if (confirm("Supprimer ?")) { closeSheet(); safe(() => api.remove("wishes", w.id)); } });
+  });
+}
+
+function dateSheet(d) {
+  const isNew = !d;
+  const y0 = d?.year || new Date().getFullYear();
+  const val = d ? `${y0}-${pad(d.month)}-${pad(d.day)}` : "";
+  const presets = [["anniv", "🎂 Anniversaire", ""], ["mariage", "💍 Anniv. de mariage", ""], ["fete", "💘 Saint-Valentin", "02-14"], ["fete", "🎄 Noël", "12-25"]];
+  openSheet(`<h3>${isNew ? "Nouvelle date importante" : "Modifier la date"}</h3>
+    ${isNew ? `<div class="chips">${presets.map(([k, l, md], i) => `<button type="button" data-p="${i}">${l}</button>`).join("")}</div>` : ""}
+    <form id="f">
+      <label class="f">Quoi ?</label><input name="title" required value="${esc(d?.title || "")}" placeholder="Ex : Anniversaire de maman">
+      <label class="f">Type</label>${segHTML("kind", Object.entries(SD_LABEL).map(([v, l]) => [v, `${SD_ICON[v]} ${l}`]), d?.kind || "anniv")}
+      <label class="f">Date</label><input type="date" name="date" required value="${val}">
+      <div class="switch"><span>Afficher l'âge / le nombre d'années<br><small class="hint">Utilise l'année de la date ci-dessus</small></span><input type="checkbox" name="withyear" ${d ? (d.year ? "checked" : "") : "checked"}></div>
+      <label class="f">Me prévenir</label>
+      <select name="remind">${[[1, "1 jour avant"], [3, "3 jours avant"], [7, "1 semaine avant"], [14, "2 semaines avant"], [30, "1 mois avant"]].map(([v, l]) => `<option value="${v}" ${v === (d?.remind_days ?? 7) ? "selected" : ""}>${l}</option>`).join("")}</select>
+      <div class="switch"><span>🤫 Rappel seulement pour moi<br><small class="hint">Surprise : l'autre ne reçoit pas la notification</small></span><input type="checkbox" name="onlyme" ${d?.only_me ? "checked" : ""}></div>
+      <button class="btn" type="submit">${isNew ? "Ajouter" : "Enregistrer"}</button>
+      ${isNew ? "" : `<button class="btn danger" type="button" id="del">Supprimer</button>`}
+    </form>`, (root) => {
+    bindSegs(root);
+    const f = $("#f", root);
+    $$("[data-p]", root).forEach((b) => (b.onclick = () => {
+      const [k, l, md] = presets[b.dataset.p];
+      f.title.value = l.replace(/^\S+\s/, "") + (k === "anniv" ? " de " : "");
+      $$(`.seg[data-seg="kind"] button`, root).forEach((x) => x.classList.toggle("on", x.dataset.v === k));
+      if (md) { f.date.value = `${new Date().getFullYear()}-${md}`; f.withyear.checked = false; }
+      f.title.focus();
+    }));
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      const [yy, mm, dd] = f.date.value.split("-").map(Number);
+      const row = { title: f.title.value.trim(), kind: segVal(root, "kind"), month: mm, day: dd, year: f.withyear.checked ? yy : null, remind_days: Number(f.remind.value), only_me: f.onlyme.checked };
+      closeSheet();
+      if (isNew) await safe(() => api.insert("special_dates", { household_id: S.household.id, ...row }), "🎂 Date ajoutée");
+      else await safe(() => api.update("special_dates", d.id, row), "Enregistré");
+    };
+    $("#del", root)?.addEventListener("click", () => { if (confirm("Supprimer cette date ?")) { closeSheet(); safe(() => api.remove("special_dates", d.id)); } });
+  });
+}
+
+/* ---------- Rappels maison ---------- */
+const HOUSE_PRESETS = [
+  ["🌬️", "Nettoyer les filtres de la VMC", "monthly", 6], ["🔥", "Entretien de la chaudière / pompe à chaleur", "yearly", 1],
+  ["☕", "Détartrer la cafetière et la bouilloire", "monthly", 1], ["🍽️", "Nettoyer le filtre du lave-vaisselle", "monthly", 1],
+  ["🧺", "Nettoyer le filtre du lave-linge", "monthly", 3], ["🚨", "Tester les détecteurs de fumée", "monthly", 6],
+  ["❄️", "Nettoyer le frigo et le congélateur", "monthly", 6], ["♨️", "Purger les radiateurs", "yearly", 1],
+  ["🍂", "Nettoyer les gouttières", "yearly", 1], ["🌿", "Tailler la haie", "monthly", 6],
+  ["🚗", "Révision de la voiture", "yearly", 1], ["🛏️", "Retourner le matelas", "monthly", 6],
+];
+function viewHouse() {
+  const list = S.tasks.filter((t) => t.category === "maison" && !t.done).sort((a, b) => (a.due_at || "9").localeCompare(b.due_at || "9"));
+  const have = new Set(list.map((t) => t.title.toLowerCase()));
+  const presets = HOUSE_PRESETS.filter((p) => !have.has(p[1].toLowerCase()));
+  return {
+    html: `${back("Rappels maison", "L'entretien qui revient, sans y penser")}
+      <div class="card">${list.length ? list.map(taskRow).join("") : `<div class="empty">Aucun rappel. Choisis-en dans la liste ci-dessous 👇</div>`}</div>
+      <p class="hint">Quand tu coches un rappel, il repart automatiquement pour la fois suivante (ex. dans 6 mois). Une notification arrive le jour venu.</p>
+      ${presets.length ? `<div class="group-title">Ajouter en 1 clic</div><div class="presets">${presets.map((p, i) => `<button data-hp="${HOUSE_PRESETS.indexOf(p)}"><span>${p[0]}</span><b>${esc(p[1])}</b><small>${esc(recLabel(p[2], p[3]))}</small></button>`).join("")}</div>` : ""}`,
+    fab: () => taskSheet(null, { category: "maison", recurrence: "monthly", rec_interval: 1 }),
+    mount(root) {
+      bindRows(root);
+      $$("[data-hp]", root).forEach((b) => (b.onclick = () => {
+        const [, title, rec, n] = HOUSE_PRESETS[b.dataset.hp];
+        taskSheet(null, { title, recurrence: rec, rec_interval: n, category: "maison", due_at: fromInputs(ymd(addDays(new Date(), 7)), null) });
+      }));
+    },
+  };
+}
+
+/* ---------- Coffre à infos ---------- */
+function viewVault() {
+  const c = S.vaultCat;
+  const items = (S.vault_items || []).filter((v) => c === "all" || v.category === c).sort((a, b) => a.title.localeCompare(b.title, "fr"));
+  const card = (v) => {
+    const n = v.expires_on ? daysUntil(dateFromYMD(v.expires_on)) : null;
+    return `<div class="card vault" data-search="${esc((v.title + " " + (v.content || "")).toLowerCase())}">
+      <div class="vault-head" data-vedit="${v.id}"><span class="ic">${VAULT_CAT[v.category]?.[0] || "📌"}</span><b>${esc(v.title)}</b><span class="mini-btn">✏️</span></div>
+      ${v.content ? `<div class="vault-body">${esc(v.content)}</div>` : ""}
+      <div class="vault-foot">${v.expires_on ? `<span class="chip ${n <= 30 ? "late" : ""}">⏳ ${n < 0 ? "Expiré le" : "Expire le"} ${esc(fmtDMY.format(dateFromYMD(v.expires_on)))}</span>` : "<span></span>"}
+        ${v.content ? `<button class="mini-btn" data-vcopy="${v.id}">📋 Copier</button>` : ""}</div></div>`;
+  };
+  return {
+    html: `${back("Coffre à infos", "Tout ce qu'on cherche toujours au mauvais moment")}
+      <input id="vq" type="search" placeholder="🔎 Rechercher (wifi, plombier, assurance…)" style="margin-bottom:10px">
+      <div class="chips">${[["all", "Tout"], ...Object.entries(VAULT_CAT).map(([v, [i, l]]) => [v, `${i} ${l}`])].map(([v, l]) => `<button data-vc="${v}" class="${c === v ? "on" : ""}">${l}</button>`).join("")}</div>
+      ${items.length ? items.map(card).join("") : `<div class="card"><div class="empty">Rien ici pour l'instant. Appuie sur + pour ajouter une fiche.</div></div>`}
+      <p class="hint">⚠️ N'enregistre pas ici de <b>codes de carte bancaire</b>, de numéros de compte ni de mots de passe importants : un vrai gestionnaire de mots de passe est fait pour ça.</p>`,
+    fab: () => vaultSheet(null),
+    mount(root) {
+      $$("[data-vc]", root).forEach((b) => (b.onclick = () => { S.vaultCat = b.dataset.vc; render(); }));
+      $("#vq", root).oninput = (e) => { const q = e.target.value.trim().toLowerCase(); $$(".vault", root).forEach((el) => (el.style.display = !q || el.dataset.search.includes(q) ? "" : "none")); };
+      $$("[data-vedit]", root).forEach((b) => (b.onclick = () => vaultSheet(S.vault_items.find((v) => v.id === b.dataset.vedit))));
+      $$("[data-vcopy]", root).forEach((b) => (b.onclick = () => { const v = S.vault_items.find((x) => x.id === b.dataset.vcopy); navigator.clipboard?.writeText(v.content).then(() => toast("Copié ✅"), () => toast("Copie impossible")); }));
+    },
+  };
+}
+function vaultSheet(v) {
+  const isNew = !v;
+  openSheet(`<h3>${isNew ? "Nouvelle fiche" : "Modifier la fiche"}</h3>
+    <form id="f">
+      <label class="f">Catégorie</label>${segHTML("cat", Object.entries(VAULT_CAT).map(([k, [i, l]]) => [k, `${i} ${l}`]), v?.category || (S.vaultCat !== "all" ? S.vaultCat : "autre"))}
+      <label class="f">Titre</label><input name="title" required value="${esc(v?.title || "")}" placeholder="Ex : Wifi maison, Électricien, Passeport d'Elle…">
+      <label class="f">Contenu</label><textarea name="content" rows="4" placeholder="Numéro, code, adresse, référence de contrat…">${esc(v?.content || "")}</textarea>
+      <label class="f">Date d'expiration / d'échéance (facultatif)</label><input type="date" name="exp" value="${esc(v?.expires_on || "")}">
+      <label class="f">Prévenir</label>
+      <select name="remind">${[[7, "1 semaine avant"], [15, "15 jours avant"], [30, "1 mois avant"], [60, "2 mois avant"], [90, "3 mois avant"]].map(([d, l]) => `<option value="${d}" ${d === (v?.remind_days ?? 30) ? "selected" : ""}>${l}</option>`).join("")}</select>
+      <div class="hint">Pour une carte d'identité ou un passeport, mets 3 mois : les délais de rendez-vous en mairie sont souvent longs.</div>
+      <button class="btn" type="submit">${isNew ? "Ajouter" : "Enregistrer"}</button>
+      ${isNew ? "" : `<button class="btn danger" type="button" id="del">Supprimer</button>`}
+    </form>`, (root) => {
+    bindSegs(root);
+    const f = $("#f", root);
+    if (isNew) setTimeout(() => f.title.focus(), 150);
+    f.onsubmit = async (e) => {
+      e.preventDefault(); closeSheet();
+      const row = { category: segVal(root, "cat"), title: f.title.value.trim(), content: f.content.value.trim() || null, expires_on: f.exp.value || null, remind_days: Number(f.remind.value) };
+      if (isNew) await safe(() => api.insert("vault_items", { household_id: S.household.id, ...row }), "🗂️ Fiche ajoutée");
+      else await safe(() => api.update("vault_items", v.id, row), "Enregistré");
+    };
+    $("#del", root)?.addEventListener("click", () => { if (confirm("Supprimer cette fiche ?")) { closeSheet(); safe(() => api.remove("vault_items", v.id)); } });
+  });
+}
+
+/* ---------- Raccourcis écran d'accueil ---------- */
+function viewShortcuts() {
+  const ios = S.cal.platform === "ios";
+  const base = location.href.split("#")[0];
+  const pages = [["courses", "🛒 Courses"], ["mots", "💌 Petit mot"], ["taches", "✅ Tâches"], ["agenda", "📅 Agenda"]];
+  const html = `${back("Raccourcis", "Aller encore plus vite")}
+    <div class="chips"><button data-pf="android" class="${!ios ? "on" : ""}">🤖 Android</button><button data-pf="ios" class="${ios ? "on" : ""}">🍏 iPhone</button></div>
+    ${ios ? `
+      <div class="card"><h2>Une icône par page</h2>
+        <p class="hint" style="margin-top:0">Sur iPhone, tu peux poser sur l'écran d'accueil une icône qui ouvre <b>directement</b> la bonne page (ex. les courses).</p>
+        <ol class="steps">
+          <li>Copie le lien de la page voulue :<div class="links">${pages.map(([h, l]) => `<button class="btn ghost small" data-copy="${esc(base + "#" + h)}">${l}</button>`).join("")}</div></li>
+          <li>Ouvre <b>Safari</b>, colle le lien dans la barre d'adresse et valide.</li>
+          <li>Touche <b>Partager ⬆︎</b> → <b>« Sur l'écran d'accueil »</b>, renomme l'icône (ex. « Courses ») → <b>Ajouter</b>.</li>
+          <li>Ouvre cette nouvelle icône une première fois : il faudra peut-être <b>te reconnecter</b>, l'iPhone la traitant comme une appli à part.</li>
+        </ol></div>`
+    : `
+      <div class="card"><h2>Appui long sur l'icône</h2>
+        <ol class="steps">
+          <li>Sur l'écran d'accueil, <b>reste appuyé</b> sur l'icône <b>NousDeux</b>.</li>
+          <li>Un menu s'ouvre avec <b>🛒 Courses</b>, <b>💌 Petit mot</b> et <b>✅ Tâches</b> : touche-en un pour y aller directement.</li>
+          <li>Astuce : <b>reste appuyé sur un raccourci du menu et fais-le glisser</b> sur l'écran d'accueil. Il devient une icône à part entière (ex. une icône « Courses »).</li>
+        </ol>
+        <p class="hint">Si le menu n'apparaît pas, désinstalle puis réinstalle NousDeux depuis Chrome : Android met à jour ces raccourcis à l'installation.</p></div>`}
+    <div class="card"><h2>Et les widgets ?</h2>
+      <p class="hint" style="margin:0">Les vrais widgets (un cadre qui affiche la liste de courses en direct) sont réservés aux applis des stores : une appli web comme NousDeux ne peut pas en créer, ni sur Android ni sur iPhone. Ce qui les remplace le mieux :</p>
+      <ul class="plain">
+        <li>☀️ le <b>résumé du matin</b> (ntfy) avec votre journée ;</li>
+        <li>🔔 les <b>notifications</b> en temps réel ;</li>
+        <li>📲 les <b>raccourcis</b> ci-dessus pour ouvrir la bonne page en un geste.</li>
+      </ul></div>`;
+  return {
+    html, mount(root) {
+      $$("[data-pf]", root).forEach((b) => (b.onclick = () => { S.cal.platform = b.dataset.pf; render(); }));
+      $$("[data-copy]", root).forEach((b) => (b.onclick = () => navigator.clipboard?.writeText(b.dataset.copy).then(() => toast("Lien copié ✅ Colle-le dans Safari"), () => toast(b.dataset.copy, "", 5000))));
+    },
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Version 1.3 : mode hors ligne (file d'attente)                      */
+/* ------------------------------------------------------------------ */
+// Principe : chaque modification est d'abord notée dans un « carnet » sur le téléphone,
+// affichée tout de suite, puis envoyée au serveur dès que le réseau est là.
+const NET = { offline: false, pending: 0, flushing: false };
+const isNetErr = (e) => !navigator.onLine || /fetch|network|load failed|timeout|abort|hors ligne/i.test(String(e?.message || e));
+
+function updateNetBar() {
+  let bar = document.getElementById("netbar");
+  if (!bar) { bar = document.createElement("div"); bar.id = "netbar"; document.body.append(bar); }
+  const n = NET.pending;
+  let txt = "";
+  if (NET.offline) txt = n ? `📴 Hors ligne · ${n} modification${n > 1 ? "s" : ""} en attente d'envoi` : "📴 Hors ligne · tu peux continuer, tout sera envoyé au retour du réseau";
+  else if (n) txt = `🔄 Envoi de ${n} modification${n > 1 ? "s" : ""}…`;
+  bar.textContent = txt;
+  bar.className = txt ? (NET.offline ? "show off" : "show") : "";
+}
+
+function withOffline(b) {
+  const w = Object.create(b);
+  const key = (k) => (b.demo ? "demo-" : "") + k;
+  let outbox = store.get(key("nousdeux-outbox"), []);
+  const cache = store.get(key("nousdeux-offline-cache"), {});
+  const saveBox = () => { store.set(key("nousdeux-outbox"), outbox); NET.pending = outbox.length; updateNetBar(); };
+  const saveCache = () => store.set(key("nousdeux-offline-cache"), cache);
+  const guard = () => { if (b.simOffline) throw new Error("Failed to fetch (hors ligne simulé)"); };
+  let flushing = false;
+  function setOnline(on) {
+    if (NET.offline === !on) return;
+    NET.offline = !on; updateNetBar();
+    if (on && outbox.length) flush();
+  }
+  async function cached(name, fn) {
+    try { guard(); const r = await fn(); cache[name] = r; saveCache(); setOnline(true); return r; }
+    catch (e) { if (isNetErr(e) && name in cache) { setOnline(false); return structuredClone(cache[name]); } throw e; }
+  }
+  function applyPending(t, rows) {
+    for (const op of outbox) {
+      if (op.t !== t) continue;
+      if (op.op === "insert") { if (!rows.some((r) => r.id === op.row.id)) rows.push({ ...op.local }); }
+      else if (op.op === "update") rows = rows.map((r) => (r.id === op.id ? { ...r, ...op.patch } : r));
+      else if (op.op === "remove") rows = rows.filter((r) => !op.ids.includes(r.id));
+    }
+    return rows;
+  }
+  async function flush() {
+    if (flushing || !outbox.length) return;
+    flushing = true; NET.flushing = true; updateNetBar();
+    const touched = new Set();
+    try {
+      while (outbox.length) {
+        const op = outbox[0];
+        try {
+          guard();
+          if (op.op === "insert") await b.upsert(op.t, [op.row]);
+          else if (op.op === "update") await b.update(op.t, op.id, op.patch);
+          else await b.remove(op.t, op.ids);
+          setOnline(true);
+        } catch (e) {
+          if (isNetErr(e)) { setOnline(false); break; }
+          console.error(e);
+          toast("⚠️ Une modification n'a pas pu être enregistrée :\n" + (e.message || e), "", 4500);
+        }
+        touched.add(op.t); outbox.shift(); saveBox();
+      }
+    } finally { flushing = false; NET.flushing = false; updateNetBar(); touched.forEach(emit); }
+  }
+  w.profile = () => cached("profile", () => b.profile());
+  w.household = () => cached("household", () => b.household());
+  w.members = () => cached("members", () => b.members());
+  w.list = async (t) => {
+    let rows;
+    try { guard(); rows = await b.list(t); cache["t:" + t] = rows; saveCache(); setOnline(true); }
+    catch (e) { if (!isNetErr(e)) throw e; setOnline(false); rows = structuredClone(cache["t:" + t] || []); }
+    return applyPending(t, rows);
+  };
+  w.insert = async (t, row) => {
+    row = { id: uid(), ...row };
+    const local = { created_at: new Date().toISOString(), created_by: S.me?.id, ...row };
+    outbox.push({ op: "insert", t, row, local }); saveBox(); emit(t); flush();
+    return local;
+  };
+  w.update = async (t, id, patch) => {
+    if (t === "profiles") return b.update(t, id, patch);
+    outbox.push({ op: "update", t, id, patch }); saveBox(); emit(t); flush();
+  };
+  w.remove = async (t, ids) => { outbox.push({ op: "remove", t, ids: [].concat(ids) }); saveBox(); emit(t); flush(); };
+  w.rpc = async (fn, args) => { guard(); return b.rpc(fn, args); };
+  w.flush = flush;
+  w.pendingCount = () => outbox.length;
+  w.isSimOffline = () => !!b.simOffline;
+  w.setSimOffline = (v) => { b.simOffline = v; if (!v) { setOnline(true); flush(); TABLES.forEach(emit); } else setOnline(false); };
+  w.upsertDirect = (t, rows) => { guard(); return b.upsert(t, rows); };
+  NET.pending = outbox.length;
+  window.addEventListener("online", () => { setOnline(true); flush(); scheduleReload("all"); });
+  window.addEventListener("offline", () => setOnline(false));
+  setInterval(() => { if (outbox.length && navigator.onLine) flush(); }, 20000);
+  setTimeout(() => { updateNetBar(); flush(); }, 500);
+  return w;
+}
+
+/* ------------------------------------------------------------------ */
+/* Version 1.3 : listes modèles réutilisables                          */
+/* ------------------------------------------------------------------ */
+const CHECK_PRESETS = [
+  ["🧳", "Valise du week-end", ["Vêtements pour 2 jours", "Pyjamas", "Trousses de toilette", "Brosses à dents", "Chargeurs de téléphone", "Médicaments", "Lunettes de soleil", "Maillots de bain", "Papiers et cartes", "Clés de la maison"]],
+  ["🏝️", "Avant de partir en vacances", ["Fermer l'arrivée d'eau", "Débrancher les appareils en veille", "Vider le frigo", "Sortir les poubelles", "Fermer fenêtres et volets", "Faire arroser les plantes", "Prévenir les voisins", "Mettre le chauffage en hors-gel", "Prendre les papiers d'identité", "Activer la réponse d'absence"]],
+  ["🏖️", "Sac plage / piscine", ["Maillots de bain", "Serviettes", "Crème solaire", "Casquettes / chapeaux", "Gourdes d'eau", "Goûter", "Lunettes de natation", "Sac pour les affaires mouillées"]],
+  ["🧺", "Pique-nique", ["Nappe ou plaid", "Couverts", "Gobelets", "Sac poubelle", "Glacière", "Pain", "Boissons", "Ouvre-bouteille", "Serviettes en papier"]],
+  ["🎄", "Repas de fête à la maison", ["Faire le plan de table", "Sortir les rallonges et les chaises", "Commander le pain / la bûche", "Mettre les boissons au frais", "Préparer l'apéritif", "Vider le lave-vaisselle avant", "Prévoir des boîtes pour les restes"]],
+];
+S.checklistId = null;
+
+function viewChecklists() {
+  const lists = [...(S.checklists || [])].sort((a, b) => a.position - b.position);
+  const items = (S.checklist_items || []);
+  const cur = lists.find((l) => l.id === S.checklistId);
+  if (!cur) {
+    const prog = (l) => { const it = items.filter((i) => i.checklist_id === l.id); return [it.filter((i) => i.checked).length, it.length]; };
+    const have = new Set(lists.map((l) => l.name));
+    return {
+      html: `${back("Listes modèles", "Des check-lists qu'on réutilise à chaque fois")}
+        ${lists.length ? `<div class="card">${lists.map((l) => { const [d, n] = prog(l); return `<div class="row" data-open="${l.id}"><div class="time" style="font-size:24px">${esc(l.icon)}</div><div class="main"><div class="title">${esc(l.name)}</div><div class="progress"><i style="width:${n ? Math.round((d / n) * 100) : 0}%"></i></div></div><span class="chip">${d}/${n}</span></div>`; }).join("")}</div>`
+          : `<div class="card"><div class="empty">Aucune liste pour l'instant. Pars d'un modèle ci-dessous ou crée la tienne avec +.</div></div>`}
+        <p class="hint">Principe : on coche au fur et à mesure, puis <b>« Tout décocher »</b> remet la liste à zéro pour la prochaine fois.</p>
+        ${CHECK_PRESETS.some((p) => !have.has(p[1])) ? `<div class="group-title">Créer depuis un modèle</div><div class="presets">${CHECK_PRESETS.map((p, i) => have.has(p[1]) ? "" : `<button data-cp="${i}"><span>${p[0]}</span><b>${esc(p[1])}</b><small>${p[2].length} éléments</small></button>`).join("")}</div>` : ""}`,
+      fab: () => checklistSheet(null),
+      mount(root) {
+        $$("[data-open]", root).forEach((b) => (b.onclick = () => { S.checklistId = b.dataset.open; render(); }));
+        $$("[data-cp]", root).forEach((b) => (b.onclick = async () => {
+          const [icon, name, its] = CHECK_PRESETS[b.dataset.cp];
+          const l = await safe(() => api.insert("checklists", { household_id: S.household.id, name, icon, position: lists.length }));
+          if (!l) return;
+          for (const [i, text] of its.entries()) await api.insert("checklist_items", { household_id: S.household.id, checklist_id: l.id, text, checked: false, position: i });
+          S.checklistId = l.id; toast(`${icon} Liste créée : modifie-la comme tu veux`);
+        }));
+      },
+    };
+  }
+  const its = items.filter((i) => i.checklist_id === cur.id).sort((a, b) => a.position - b.position);
+  const done = its.filter((i) => i.checked).length;
+  return {
+    html: `<div class="top"><div class="back-title"><button class="icon-btn" id="cl-back" aria-label="Retour">‹</button><div><h1>${esc(cur.icon)} ${esc(cur.name)}</h1><div class="sub">${done} / ${its.length} fait${done > 1 ? "s" : ""}</div></div></div><button class="icon-btn" id="cl-menu">⋯</button></div>
+      <div class="progress big"><i style="width:${its.length ? Math.round((done / its.length) * 100) : 0}%"></i></div>
+      <form class="add-bar" id="cl-add" style="margin-top:14px"><input id="cl-text" autocomplete="off" placeholder="Ajouter un élément…" enterkeyhint="done"><button aria-label="Ajouter">+</button></form>
+      <div class="card">${its.length ? its.map((i) => `<div class="item ${i.checked ? "checked" : ""}">
+          <button class="check ${i.checked ? "on" : ""}" data-ci="${i.id}">${i.checked ? "✓" : ""}</button>
+          <div class="name" data-ci="${i.id}">${esc(i.text)}</div>
+          <button class="mini-btn" data-cdel="${i.id}" aria-label="Retirer">✕</button></div>`).join("") : `<div class="empty">Liste vide : ajoute des éléments ci-dessus.</div>`}</div>
+      ${done ? `<button class="btn ghost" id="cl-reset">↺ Tout décocher (réutiliser la liste)</button>` : ""}`,
+    mount(root) {
+      $("#cl-back", root).onclick = () => { S.checklistId = null; render(); };
+      $("#cl-menu", root).onclick = () => checklistSheet(cur);
+      $("#cl-add", root).onsubmit = async (e) => {
+        e.preventDefault();
+        const v = $("#cl-text", root).value.trim(); if (!v) return;
+        $("#cl-text", root).value = "";
+        await safe(() => api.insert("checklist_items", { household_id: S.household.id, checklist_id: cur.id, text: v, checked: false, position: its.length }));
+        setTimeout(() => $("#cl-text")?.focus(), 60);
+      };
+      $$("[data-ci]", root).forEach((b) => (b.onclick = async () => {
+        const it = its.find((x) => x.id === b.dataset.ci);
+        await safe(() => api.update("checklist_items", it.id, { checked: !it.checked }));
+        if (!it.checked && done + 1 === its.length) toast("🎉 Liste terminée !");
+      }));
+      $$("[data-cdel]", root).forEach((b) => (b.onclick = () => safe(() => api.remove("checklist_items", b.dataset.cdel))));
+      $("#cl-reset", root)?.addEventListener("click", async () => {
+        for (const it of its.filter((x) => x.checked)) await api.update("checklist_items", it.id, { checked: false });
+        toast("↺ Liste remise à zéro");
+      });
+    },
+  };
+}
+function checklistSheet(l) {
+  const isNew = !l;
+  const icons = ["📋", "🧳", "🏝️", "🏖️", "🧺", "🎄", "🏕️", "👶", "🐶", "🚗", "🏠", "🎒"];
+  openSheet(`<h3>${isNew ? "Nouvelle liste" : "Gérer la liste"}</h3>
+    <form id="f">
+      <label class="f">Nom</label><input name="name" required value="${esc(l?.name || "")}" placeholder="Ex : Sac de sport, Départ au ski…">
+      <label class="f">Icône</label>${segHTML("icon", icons.map((i) => [i, i]), l?.icon || "📋")}
+      <button class="btn" type="submit">${isNew ? "Créer" : "Enregistrer"}</button>
+      ${isNew ? "" : `<button class="btn danger" type="button" id="del">Supprimer la liste</button>`}
+    </form>`, (root) => {
+    bindSegs(root);
+    const f = $("#f", root);
+    f.onsubmit = async (e) => {
+      e.preventDefault(); closeSheet();
+      const row = { name: f.name.value.trim(), icon: segVal(root, "icon") };
+      if (isNew) { const r = await safe(() => api.insert("checklists", { household_id: S.household.id, position: (S.checklists || []).length, ...row })); if (r) S.checklistId = r.id; }
+      else await safe(() => api.update("checklists", l.id, row));
+    };
+    $("#del", root)?.addEventListener("click", async () => {
+      if (!confirm(`Supprimer « ${l.name} » ?`)) return;
+      closeSheet();
+      const ids = (S.checklist_items || []).filter((i) => i.checklist_id === l.id).map((i) => i.id);
+      if (ids.length) await safe(() => api.remove("checklist_items", ids));
+      await safe(() => api.remove("checklists", l.id), "Liste supprimée");
+      S.checklistId = null;
+    });
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Version 1.3 : sauvegarde, export, restauration                      */
+/* ------------------------------------------------------------------ */
+const LAST_BACKUP = "nousdeux-derniere-sauvegarde";
+const BACKUP_TABLES = ["shopping_lists", "shopping_items", "events", "tasks", "vault_items", "wishes", "special_dates", "love_notes", "checklists", "checklist_items", "schedule_blocks"];
+const backupOld = () => { const d = store.get(LAST_BACKUP, null); return !d || Date.now() - new Date(d) > 30 * 864e5; };
+const backupLate = () => !api?.demo && backupOld();
+function backupLabel() { const d = store.get(LAST_BACKUP, null); return d ? `Dernière : ${ago(d)}` : "Jamais faite"; }
+const today = () => ymd(new Date());
+
+async function deliverFile(name, mime, text) {
+  const blob = new Blob([text], { type: mime });
+  try {
+    const file = new File([blob], name, { type: mime });
+    if (navigator.canShare?.({ files: [file] }) && /iphone|ipad|android/i.test(navigator.userAgent)) {
+      await navigator.share({ files: [file], title: name });
+      return true;
+    }
+  } catch (e) { if (e?.name === "AbortError") return false; }
+  try {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    return true;
+  } catch { toast("Téléchargement impossible sur cet appareil"); return false; }
+}
+function csvOf(rows, cols) {
+  const cell = (v) => { v = v == null ? "" : String(v); return /[;"\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
+  return "\ufeff" + [cols.map((c) => cell(c[0])).join(";"), ...rows.map((r) => cols.map((c) => cell(c[1](r))).join(";"))].join("\r\n");
+}
+const frDate = (iso) => (iso ? new Date(iso).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }) : "");
+const CSV_EXPORTS = {
+  courses: ["🛒 Courses", () => csvOf(S.shopping_items, [["Liste", (r) => S.shopping_lists.find((l) => l.id === r.list_id)?.name], ["Article", (r) => r.name], ["Quantité", (r) => r.qty], ["Rayon", (r) => r.category], ["Coché", (r) => (r.checked ? "oui" : "non")]])],
+  taches: ["✅ Tâches", () => csvOf(S.tasks, [["Tâche", (r) => r.title], ["Pour", (r) => personName(r.assignee_id)], ["Échéance", (r) => frDate(r.due_at)], ["Répétition", (r) => recLabel(r.recurrence, r.rec_interval)], ["Faite", (r) => (r.done ? "oui" : "non")], ["Notes", (r) => r.notes]])],
+  agenda: ["📅 Agenda", () => csvOf([...S.events].sort((a, b) => a.start_at.localeCompare(b.start_at)), [["Événement", (r) => r.title], ["Début", (r) => frDate(r.start_at)], ["Fin", (r) => frDate(r.end_at)], ["Journée entière", (r) => (r.all_day ? "oui" : "non")], ["Pour", (r) => personName(r.owner_id)], ["Lieu", (r) => r.location], ["Notes", (r) => r.notes]])],
+  coffre: ["🗂️ Coffre", () => csvOf(S.vault_items, [["Catégorie", (r) => VAULT_CAT[r.category]?.[1]], ["Titre", (r) => r.title], ["Contenu", (r) => r.content], ["Expire le", (r) => r.expires_on]])],
+  dates: ["🎂 Dates importantes", () => csvOf(S.special_dates, [["Quoi", (r) => r.title], ["Jour", (r) => r.day], ["Mois", (r) => r.month], ["Année", (r) => r.year], ["Rappel (jours avant)", (r) => r.remind_days]])],
+  envies: ["💡 Envies", () => csvOf(S.wishes, [["Type", (r) => WISH_KIND[r.kind]?.[1]], ["Quoi", (r) => r.title], ["Détails", (r) => r.notes], ["Lien", (r) => r.link], ["Fait", (r) => (r.done ? "oui" : "non")]])],
+};
+function icsOfAgenda() {
+  const e = (x) => String(x ?? "").replace(/\\/g, "\\\\").replace(/\r?\n/g, "\\n").replace(/([,;])/g, "\\$1");
+  const u = (d) => new Date(d).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+  const L = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//NousDeux//Export//FR", "X-WR-CALNAME:NousDeux (export)"];
+  for (const ev of S.events) {
+    const d = new Date(ev.start_at);
+    L.push("BEGIN:VEVENT", `UID:${ev.id}@nousdeux`, `DTSTAMP:${u(new Date())}`);
+    if (ev.all_day) { const n = addDays(d, 1); L.push(`DTSTART;VALUE=DATE:${ymd(d).replace(/-/g, "")}`, `DTEND;VALUE=DATE:${ymd(n).replace(/-/g, "")}`); }
+    else L.push(`DTSTART:${u(ev.start_at)}`, `DTEND:${u(ev.end_at || d.getTime() + 3600e3)}`);
+    L.push(`SUMMARY:${e(ev.title)}`);
+    if (ev.location) L.push(`LOCATION:${e(ev.location)}`);
+    if (ev.notes) L.push(`DESCRIPTION:${e(ev.notes)}`);
+    L.push("END:VEVENT");
+  }
+  for (const sd of S.special_dates || []) {
+    const start = `${sd.year || 2000}${pad(sd.month)}${pad(sd.day)}`;
+    const n = addDays(new Date(sd.year || 2000, sd.month - 1, sd.day), 1);
+    L.push("BEGIN:VEVENT", `UID:date-${sd.id}@nousdeux`, `DTSTAMP:${u(new Date())}`, `DTSTART;VALUE=DATE:${start}`, `DTEND;VALUE=DATE:${ymd(n).replace(/-/g, "")}`, "RRULE:FREQ=YEARLY", `SUMMARY:${e((SD_ICON[sd.kind] || "") + " " + sd.title)}`, "END:VEVENT");
+  }
+  L.push("END:VCALENDAR");
+  return L.join("\r\n") + "\r\n";
+}
+
+function viewBackup() {
+  const counts = BACKUP_TABLES.reduce((n, t) => n + (S[t] || []).length, 0);
+  const html = `${back("Sauvegarde", "L'assurance-vie de vos données")}
+    <div class="card">
+      <p style="margin:0 0 8px">C'est comme <b>photocopier vos papiers importants</b> et ranger la copie dans un tiroir : si un jour il arrive quelque chose au serveur, vous avez tout chez vous.</p>
+      <p class="hint" style="margin:0">L'offre gratuite de Supabase ne fait pas de sauvegarde automatique : une sauvegarde par mois est une bonne habitude. NousDeux te le rappelle avec un <b>!</b> sur l'onglet Plus.</p>
+      <div class="status ${backupOld() ? "bad" : "good"}">${store.get(LAST_BACKUP, null) ? `💾 Dernière sauvegarde ${esc(ago(store.get(LAST_BACKUP)))} sur cet appareil` : "⚠️ Aucune sauvegarde faite sur cet appareil pour l'instant"}</div>
+      <button class="btn big" id="bk-full">💾 Télécharger la sauvegarde complète</button>
+      <p class="hint">${counts} éléments : agenda, tâches, courses, coffre, envies, dates, petits mots, listes. Range le fichier dans ton Google Drive, iCloud Drive ou sur ton PC.</p>
+    </div>
+    <div class="group-title">Exporter pour l'ouvrir ailleurs</div>
+    <div class="card">
+      <button class="btn ghost" id="bk-ics">📅 Agenda complet (.ics, pour Google / Apple / Outlook)</button>
+      <label class="f">Tableau Excel / LibreOffice (.csv)</label>
+      <div class="links">${Object.entries(CSV_EXPORTS).map(([k, [l]]) => `<button class="btn ghost small" data-csv="${k}">${l}</button>`).join("")}</div>
+    </div>
+    <div class="group-title">Restaurer une sauvegarde</div>
+    <div class="card">
+      <p class="hint" style="margin-top:0">Choisis un fichier <code>nousdeux-sauvegarde-….json</code>. Les éléments sont <b>ajoutés ou remis à jour</b> : rien de ce qui existe déjà n'est effacé. Ça marche aussi pour tout recopier dans un nouveau projet Supabase.</p>
+      <label class="btn ghost" style="cursor:pointer">📂 Choisir un fichier de sauvegarde<input type="file" id="bk-file" accept=".json,application/json" hidden></label>
+    </div>`;
+  return {
+    html, mount(root) {
+      $("#bk-full", root).onclick = async () => {
+        await loadAll().catch(() => {});
+        const data = {
+          app: "NousDeux", version: "1.3", exported_at: new Date().toISOString(),
+          household: { name: S.household?.name }, members: S.members.map((m) => ({ id: m.id, display_name: m.display_name, color: m.color })),
+          tables: Object.fromEntries(BACKUP_TABLES.map((t) => [t, S[t] || []])),
+        };
+        const ok = await deliverFile(`nousdeux-sauvegarde-${today()}.json`, "application/json", JSON.stringify(data, null, 1));
+        if (ok) { store.set(LAST_BACKUP, new Date().toISOString()); toast("💾 Sauvegarde prête !"); render(); }
+      };
+      $("#bk-ics", root).onclick = () => deliverFile(`nousdeux-agenda-${today()}.ics`, "text/calendar", icsOfAgenda());
+      $$("[data-csv]", root).forEach((b) => (b.onclick = () => deliverFile(`nousdeux-${b.dataset.csv}-${today()}.csv`, "text/csv", CSV_EXPORTS[b.dataset.csv][1]())));
+      $("#bk-file", root).onchange = async (e) => {
+        const file = e.target.files[0]; e.target.value = "";
+        if (!file) return;
+        let data;
+        try { data = JSON.parse(await file.text()); } catch { return toast("⚠️ Ce fichier n'est pas une sauvegarde NousDeux"); }
+        if (data?.app !== "NousDeux" || !data.tables) return toast("⚠️ Ce fichier n'est pas une sauvegarde NousDeux");
+        restoreSheet(data);
+      };
+    },
+  };
+}
+
+function restoreSheet(data) {
+  const labels = { shopping_lists: "Listes de courses", shopping_items: "Articles", events: "Événements", tasks: "Tâches", vault_items: "Fiches du coffre", wishes: "Envies", special_dates: "Dates importantes", love_notes: "Petits mots", checklists: "Listes modèles", checklist_items: "Éléments de listes" };
+  openSheet(`<h3>Restaurer cette sauvegarde ?</h3>
+    <p class="hint">Faite le ${esc(fmtDMY.format(new Date(data.exported_at)))} · foyer « ${esc(data.household?.name || "?")} »</p>
+    <div class="card" style="box-shadow:none;background:var(--bg)">${BACKUP_TABLES.map((t) => `<div class="switch"><span>${labels[t]}</span><b>${(data.tables[t] || []).length}</b></div>`).join("")}</div>
+    <p class="hint">Les personnes sont reconnues par leur prénom (${esc((data.members || []).map((m) => m.display_name).join(", "))}).</p>
+    <button class="btn" id="go">Restaurer</button><button class="btn ghost" id="no">Annuler</button>`, (root) => {
+    $("#no", root).onclick = closeSheet;
+    $("#go", root).onclick = async (ev) => {
+      ev.target.disabled = true; ev.target.textContent = "Restauration en cours…";
+      const map = {};
+      for (const m of data.members || []) {
+        const found = S.members.find((x) => x.display_name.trim().toLowerCase() === String(m.display_name).trim().toLowerCase());
+        map[m.id] = found ? found.id : null;
+      }
+      const P = (id, fallback = null) => (id == null ? null : id in map ? map[id] ?? fallback : S.members.some((m) => m.id === id) ? id : fallback);
+      const fix = (t, r) => {
+        const x = { ...r, household_id: S.household.id };
+        if ("owner_id" in x) x.owner_id = P(x.owner_id);
+        if ("assignee_id" in x) x.assignee_id = P(x.assignee_id);
+        if ("done_by" in x) x.done_by = P(x.done_by);
+        if ("created_by" in x) x.created_by = P(x.created_by, S.me.id);
+        if ("from_id" in x) x.from_id = P(x.from_id, S.me.id);
+        if ("private_to" in x && x.private_to) x.private_to = P(x.private_to, S.me.id);
+        if (t === "events") x.reminded = true;
+        if (t === "tasks") x.remind_sent = true;
+        return x;
+      };
+      let n = 0;
+      try {
+        for (const t of BACKUP_TABLES) {
+          const rows = (data.tables[t] || []).map((r) => fix(t, r));
+          for (let i = 0; i < rows.length; i += 200) { await api.rpc("nd_restore", { p_table: t, p_rows: rows.slice(i, i + 200) }); n += Math.min(200, rows.length - i); }
+        }
+        closeSheet(); toast(`✅ ${n} élément(s) restauré(s)`); scheduleReload("all");
+      } catch (e) {
+        ev.target.disabled = false; ev.target.textContent = "Réessayer";
+        toast("⚠️ Restauration interrompue : " + (isNetErr(e) ? "pas de réseau" : e.message), "", 5000);
+      }
+    };
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Version 1.9 : ajout en langage courant                              */
+/* ------------------------------------------------------------------ */
+// « dentiste mardi 14h pour elle » → 📅 Dentiste · mardi à 14:00 · Elle
+const normTxt = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
+const MOIS = ["janvier", "fevrier", "mars", "avril", "mai", "juin", "juillet", "aout", "septembre", "octobre", "novembre", "decembre"];
+const EVENT_WORDS = /\b(rdv|rendez-vous|rendez vous|dentiste|medecin|docteur|kine|osteo|ophtalmo|gyneco|pediatre|veterinaire|reunion|anniversaire|repas|diner|dejeuner|apero|soiree|cinema|cine|resto|restaurant|entretien|vaccin|coiffeur|match|concert|spectacle|vacances|week-end|weekend|mariage|bapteme|conseil de classe|visite|cours|seance|notaire|banque|garage|controle technique)\b/;
+
+// Une phrase qui commence par un verbe d'action est une tâche (« appeler le notaire demain »)
+const TASK_VERBS = /^(appeler|rappeler|telephoner|faire|payer|envoyer|prendre rdv|prendre rendez-vous|reserver|nettoyer|ranger|changer|verifier|remplir|deposer|recuperer|aller chercher|commander|reparer|laver|sortir|ramener|rendre|ecrire|imprimer|signer|trier|vider|passer|preparer|planifier|organiser|inscrire|renouveler|resilier|declarer|contacter|demander|chercher|arroser|tondre|tailler|poster|scanner|trouver|acheter|offrir|emmener|amener|repasser|plier|monter|demonter|installer|brancher|degivrer|detartrer)\b/;
+function parseQuick(raw) {
+  let t = " " + raw.replace(/\s+/g, " ").trim() + " ";
+  let n = normTxt(t);
+  const R = { type: null, title: "", date: null, time: null, who: null, rec: "none", prio: 1, items: [] };
+  const cut = (re) => {
+    const m = n.match(re); if (!m) return null;
+    t = t.slice(0, m.index) + " " + t.slice(m.index + m[0].length);
+    n = n.slice(0, m.index) + " " + n.slice(m.index + m[0].length);
+    return m;
+  };
+  const today = startOfDay(new Date());
+  // Type explicite
+  if (cut(/^\s*(acheter|achete|courses?|il faut acheter|il manque|prendre|ajoute aux courses)\s*:?\s/)) R.type = "course";
+  else if (cut(/^\s*(rdv|rendez-vous)\s*:?\s/)) { R.type = "event"; t = " Rendez-vous " + t; n = " rendez-vous " + n; }
+  else if (cut(/^\s*(tache|a faire|todo|penser a)\s*:?\s/)) R.type = "task";
+  // Pour qui ?
+  const pn = S.partner ? normTxt(S.partner.display_name) : "§";
+  const mn = normTxt(S.me.display_name);
+  if (cut(/\s(pour |avec )?(nous deux|nous 2|nous)\s/)) R.who = "both";
+  else if (cut(new RegExp(`\\s(pour |@)(elle|lui|toi|${pn.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})\\s`))) R.who = "partner";
+  else if (cut(new RegExp(`\\s(pour |@)(moi|${mn.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})\\s`))) R.who = "me";
+  // Répétition
+  let m;
+  if ((m = cut(/\s(chaque|tous les|toutes les)\s(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)s?\s/))) {
+    R.rec = "weekly"; const wd = JOURS.indexOf(m[2]); let d = new Date(today); while (d.getDay() !== wd) d = addDays(d, 1); R.date = d;
+  } else if (cut(/\s(chaque|tous les)\s(jours?)\s/)) R.rec = "daily";
+  else if (cut(/\s(chaque|toutes les)\s(semaines?)\s/)) R.rec = "weekly";
+  else if (cut(/\s(chaque|tous les)\s(mois)\s/)) R.rec = "monthly";
+  else if (cut(/\s(chaque|tous les)\s(ans?|annees?)\s/)) R.rec = "yearly";
+  // Priorité
+  if (cut(/\s(urgent|important|tres important|!+)\s/)) R.prio = 2;
+  // Heure
+  let partOfDay = null;
+  if ((m = cut(/\s(a |vers |des |pour )?(\d{1,2})\s?(?:h|:)\s?(\d{2})?\s/))) R.time = [Math.min(23, +m[2]), +(m[3] || 0)];
+  else if (cut(/\s(a |vers )?midi\s/)) R.time = [12, 0];
+  else if (cut(/\s(a |vers )?minuit\s/)) R.time = [0, 0];
+  // Date
+  if (!R.date) {
+    if ((m = cut(/\s(aujourd'?hui|ce matin|cet apres-midi|cet aprem|ce soir)\s/))) { R.date = today; partOfDay = m[1]; }
+    else if ((m = cut(/\sapres-?demain( matin| soir| apres-midi)?\s/))) { R.date = addDays(today, 2); partOfDay = m[1]; }
+    else if ((m = cut(/\sdemain( matin| soir| apres-midi| midi)?\s/))) { R.date = addDays(today, 1); partOfDay = m[1]; }
+    else if ((m = cut(/\sdans (\d+|un|une|deux|trois) (jours?|semaines?|mois)\s/))) {
+      const k = { un: 1, une: 1, deux: 2, trois: 3 }[m[1]] || +m[1];
+      R.date = m[2].startsWith("jour") ? addDays(today, k) : m[2].startsWith("sem") ? addDays(today, 7 * k) : new Date(today.getFullYear(), today.getMonth() + k, today.getDate());
+    }
+    else if (cut(/\s(la )?semaine prochaine\s/)) R.date = addDays(today, 7);
+    else if ((m = cut(/\s(ce |le )?(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)( prochain)?( matin| soir| apres-midi)?\s/))) {
+      const wd = JOURS.indexOf(m[2]); let d = new Date(today);
+      if (m[3]) d = addDays(d, 1);
+      while (d.getDay() !== wd) d = addDays(d, 1);
+      R.date = d; partOfDay = m[4];
+    }
+    else if ((m = cut(/\s(le )?(\d{1,2})[\/.](\d{1,2})(?:[\/.](\d{2,4}))?\s/))) {
+      let y = m[4] ? +m[4] : today.getFullYear(); if (y < 100) y += 2000;
+      R.date = new Date(y, +m[3] - 1, +m[2]); if (!m[4] && R.date < today) R.date.setFullYear(y + 1);
+    }
+    else if ((m = cut(new RegExp(`\\s(le )?(1er|\\d{1,2}) (${MOIS.join("|")})( \\d{4})?\\s`)))) {
+      let y = m[4] ? +m[4] : today.getFullYear();
+      R.date = new Date(y, MOIS.indexOf(m[3]), parseInt(m[2])); if (!m[4] && R.date < today) R.date.setFullYear(y + 1);
+    }
+    else if ((m = cut(/\sle (\d{1,2}|1er)\s/))) {
+      const dd = parseInt(m[1]); let d = new Date(today.getFullYear(), today.getMonth(), dd); if (d < today) d = new Date(today.getFullYear(), today.getMonth() + 1, dd); R.date = d;
+    }
+  }
+  if (!R.time && partOfDay) { const p = partOfDay.trim(); R.time = p === "ce matin" || p === "matin" ? [9, 0] : p.includes("apres") || p.includes("aprem") ? [14, 0] : p === "midi" ? [12, 0] : p.includes("soir") ? [20, 0] : null; }
+  if (R.time && !R.date) { R.date = new Date(today); const x = new Date(); if (R.time[0] * 60 + R.time[1] < x.getHours() * 60 + x.getMinutes()) R.date = addDays(R.date, 1); }
+  // Titre nettoyé
+  let title = t.replace(/\s+/g, " ").replace(/\s([,.;:!?])/g, "$1").trim().replace(/^(de |d'|le |la |les |un |une |a |à )/i, "").replace(/[\s,;:.-]+$/, "").trim();
+  title = title.charAt(0).toUpperCase() + title.slice(1);
+  R.title = title;
+  // Type deviné
+  if (!R.type) {
+    if (TASK_VERBS.test(normTxt(title))) R.type = "task";
+    else if (R.time || EVENT_WORDS.test(normTxt(title))) R.type = "event";
+    else if (!R.date && !R.who && R.rec === "none" && title.split(/\s+/).length <= 4 && (guessRayon(title) !== "📦 Autre" || /,/.test(title))) R.type = "course";
+    else R.type = "task";
+  }
+  if (R.type === "course") R.items = title.split(/\s*(?:,|;| et )\s*/i).filter(Boolean).map(parseItem);
+  return R;
+}
+function quickWhoId(who) { return who === "both" ? null : who === "partner" ? S.partner?.id ?? null : who === "me" ? S.me.id : undefined; }
+function describeQuick(R) {
+  const chips = [];
+  const typeL = { event: "📅 Événement", task: "📝 Tâche", course: "🛒 Course" }[R.type];
+  if (R.type === "course") chips.push(...R.items.map((i) => `${esc(i.name)}${i.qty ? ` · ${esc(i.qty)}` : ""}`));
+  else {
+    chips.push(`<b>${esc(R.title || "(sans titre)")}</b>`);
+    if (R.date) chips.push("🗓 " + esc(relDay(R.date)) + (R.time ? ` à ${pad(R.time[0])}:${pad(R.time[1])}` : ""));
+    const w = quickWhoId(R.who);
+    chips.push(w === undefined ? (R.type === "event" ? "💞 Nous deux" : `👤 ${esc(S.me.display_name)}`) : `👤 ${esc(personName(w))}`);
+    if (R.rec !== "none") chips.push("🔁 " + esc(REC_LABEL[R.rec]));
+    if (R.prio === 2) chips.push("🔴 Urgent");
+  }
+  return { typeL, chips };
+}
+async function commitQuick(R) {
+  const hid = S.household.id;
+  if (R.type === "course") {
+    const list = S.listId || [...S.shopping_lists].sort((a, b) => a.position - b.position)[0]?.id;
+    if (!list) return toast("Crée d'abord une liste de courses");
+    for (const it of R.items) { bumpFrequent(it.name); await api.insert("shopping_items", { household_id: hid, list_id: list, name: it.name, qty: it.qty, category: guessRayon(it.name), checked: false }); }
+    toast(`🛒 ${R.items.length} article${R.items.length > 1 ? "s" : ""} ajouté${R.items.length > 1 ? "s" : ""}`);
+  } else if (R.type === "event") {
+    const d = R.date || startOfDay(new Date());
+    const w = quickWhoId(R.who);
+    const start = R.time ? new Date(d.getFullYear(), d.getMonth(), d.getDate(), R.time[0], R.time[1]) : new Date(d.getFullYear(), d.getMonth(), d.getDate(), 8, 0);
+    await safe(() => api.insert("events", { household_id: hid, title: R.title, start_at: start.toISOString(), end_at: null, all_day: !R.time, owner_id: w === undefined ? null : w, location: null, notes: null, remind_minutes: R.time ? 30 : null, reminded: false, countdown: false }), "📅 Événement ajouté");
+  } else {
+    const w = quickWhoId(R.who);
+    const due = R.date ? fromInputs(ymd(R.date), R.time ? `${pad(R.time[0])}:${pad(R.time[1])}` : null) : R.rec !== "none" ? fromInputs(ymd(new Date()), null) : null;
+    await safe(() => api.insert("tasks", { household_id: hid, title: R.title, assignee_id: w === undefined ? S.me.id : w, due_at: due, priority: R.prio, recurrence: R.rec, rec_interval: 1, notes: null, done: false, remind_sent: false, category: null }), "📝 Tâche ajoutée");
+  }
+}
+function openQuickDetails(R) {
+  const w = quickWhoId(R.who);
+  if (R.type === "event") {
+    const d = R.date || startOfDay(new Date());
+    const start = R.time ? new Date(d.getFullYear(), d.getMonth(), d.getDate(), R.time[0], R.time[1]) : new Date(d.getFullYear(), d.getMonth(), d.getDate(), 8, 0);
+    eventSheet(null, null, { title: R.title, start, all_day: !R.time, who: w === undefined ? "both" : w ?? "both" });
+  } else if (R.type === "task") {
+    taskSheet(null, { title: R.title, assignee_id: w === undefined ? S.me.id : w, due_at: R.date ? fromInputs(ymd(R.date), R.time ? `${pad(R.time[0])}:${pad(R.time[1])}` : null) : null, recurrence: R.rec, rec_interval: 1, priority: R.prio });
+  } else { location.hash = "courses"; }
+}
+const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+function quickAddHTML() {
+  return `<div class="card quickadd">
+    <form id="qa-form" class="qa-bar"><input id="qa" autocomplete="off" enterkeyhint="go" placeholder="✨ Ex : dentiste mardi 14h pour elle">${SpeechRec ? `<button type="button" id="qa-mic" class="mini-btn" aria-label="Dicter">🎤</button>` : ""}</form>
+    <div id="qa-preview"></div></div>`;
+}
+function bindQuickAdd(root) {
+  const input = $("#qa", root); if (!input) return;
+  const prev = $("#qa-preview", root);
+  let R = null, forced = null;
+  const paint = () => {
+    const v = input.value.trim();
+    if (!v) { prev.innerHTML = `<div class="hint qa-help">Écris comme tu parles : « acheter lait, pain », « appeler le notaire demain », « resto samedi 20h pour nous deux », « sortir les poubelles chaque mardi »…</div>`; R = null; return; }
+    R = parseQuick(v); if (forced) { R.type = forced; if (forced === "course") R.items = R.title.split(/\s*(?:,|;| et )\s*/i).filter(Boolean).map(parseItem); }
+    const { chips } = describeQuick(R);
+    prev.innerHTML = `<div class="qa-types">${[["event", "📅 Événement"], ["task", "📝 Tâche"], ["course", "🛒 Course"]].map(([k, l]) => `<button type="button" data-qt="${k}" class="${R.type === k ? "on" : ""}">${l}</button>`).join("")}</div>
+      <div class="qa-chips">${chips.map((c) => `<span class="chip">${c}</span>`).join("")}</div>
+      <div class="two"><button type="button" class="btn ghost small" id="qa-more">Plus de détails…</button><button type="button" class="btn small" id="qa-go">Ajouter</button></div>`;
+    $$("[data-qt]", prev).forEach((b) => (b.onclick = () => { forced = b.dataset.qt; paint(); }));
+    $("#qa-go", prev).onclick = go;
+    $("#qa-more", prev).onclick = () => { const r = R; input.value = ""; forced = null; paint(); openQuickDetails(r); };
+  };
+  const go = async () => { if (!R || !R.title) return; const r = R; input.value = ""; forced = null; paint(); await commitQuick(r); };
+  input.oninput = () => { if (!input.value.trim()) forced = null; paint(); };
+  $("#qa-form", root).onsubmit = (e) => { e.preventDefault(); go(); };
+  $("#qa-mic", root)?.addEventListener("click", () => {
+    try {
+      const rec = new SpeechRec(); rec.lang = "fr-FR"; rec.interimResults = false; rec.maxAlternatives = 1;
+      toast("🎤 Je t'écoute…", "", 2500);
+      rec.onresult = (e) => { input.value = e.results[0][0].transcript; paint(); };
+      rec.onerror = (e) => toast(e.error === "not-allowed" ? "🎤 Micro refusé : autorise-le dans les réglages du téléphone" : "🎤 Je n'ai pas compris, réessaie");
+      rec.start();
+    } catch { toast("🎤 Dictée indisponible : utilise le micro du clavier"); }
+  });
+  paint();
+}
+
+/* ------------------------------------------------------------------ */
+/* Version 1.9 : messages rapides (« Je rentre »)                     */
+/* ------------------------------------------------------------------ */
+const QUICK_KEY = "nousdeux-messages-rapides";
+const QUICK_DEFAULT = ["🛒 Je suis au supermarché, il te faut quelque chose ?", "⏰ J'ai du retard, je te tiens au courant", "📞 Tu peux m'appeler quand tu peux ?", "🍽️ Le repas est prêt !", "❤️ Je pense à toi"];
+const quickMsgs = () => store.get(QUICK_KEY, QUICK_DEFAULT);
+async function sendQuick(text, icon) {
+  if (!S.partner) return toast("Ton/ta partenaire n'a pas encore rejoint le foyer");
+  const m = text.match(/^(\p{Extended_Pictographic}️?)\s*(.*)$/u);
+  const ic = icon || (m ? m[1] : "⚡"), body = m && !icon ? m[2] : text;
+  await safe(() => api.rpc("send_quick", { p_text: body, p_icon: ic }), `Envoyé à ${S.partner.display_name} ✅`);
+}
+function blockQuickMsgs() {
+  return `<div class="card"><h2>🚗 Messages rapides <button class="link" id="qm-edit">Modifier</button></h2>
+    <button class="btn big" id="qm-home" style="margin-top:0">🚗 Je rentre</button>
+    <div class="suggest qm">${quickMsgs().map((t, i) => `<button data-qm="${i}">${esc(t)}</button>`).join("")}</div></div>`;
+}
+function bindQuickMsgs(root) {
+  $("#qm-home", root)?.addEventListener("click", homeSheetEta);
+  $$("[data-qm]", root).forEach((b) => (b.onclick = () => sendQuick(quickMsgs()[b.dataset.qm])));
+  $("#qm-edit", root)?.addEventListener("click", () => openSheet(`<h3>Mes messages rapides</h3>
+    <p class="hint">Un message par ligne. Commence par un emoji si tu veux (🛒, ⏰, ❤️…).</p>
+    <textarea id="qm-text" rows="8">${esc(quickMsgs().join("\n"))}</textarea>
+    <button class="btn" id="qm-save">Enregistrer</button><button class="btn ghost" id="qm-reset">Messages d'origine</button>`, (r) => {
+    $("#qm-save", r).onclick = () => { store.set(QUICK_KEY, $("#qm-text", r).value.split("\n").map((x) => x.trim()).filter(Boolean).slice(0, 12)); closeSheet(); render(); };
+    $("#qm-reset", r).onclick = () => { store.del(QUICK_KEY); closeSheet(); render(); };
+  }));
+}
+function homeSheetEta() {
+  const at = (min) => { const d = new Date(Date.now() + min * 60000); return `${d.getHours()}h${pad(d.getMinutes())}`; };
+  const opts = [5, 10, 15, 20, 30, 45, 60];
+  openSheet(`<h3>🚗 Je rentre</h3><p class="hint" style="margin-top:0">${esc(S.partner?.display_name || "L'autre")} reçoit tout de suite une notification.</p>
+    <div class="eta">${opts.map((m) => `<button data-eta="${m}"><b>${m < 60 ? m + " min" : "1 h"}</b><small>vers ${at(m)}</small></button>`).join("")}</div>
+    <button class="btn ghost" id="eta-now">🏠 Je suis bientôt là (sans heure)</button>`, (r) => {
+    $$("[data-eta]", r).forEach((b) => (b.onclick = () => { closeSheet(); sendQuick(`Je pars, j'arrive vers ${at(+b.dataset.eta)}`, "🚗"); }));
+    $("#eta-now", r).onclick = () => { closeSheet(); sendQuick("Je rentre, je suis bientôt là", "🚗"); };
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Version 1.9 : comptes à rebours                                     */
+/* ------------------------------------------------------------------ */
+function blockCountdowns() {
+  const today = startOfDay(new Date());
+  const list = S.events.filter((e) => e.countdown && startOfDay(new Date(e.start_at)) >= today).sort((a, b) => a.start_at.localeCompare(b.start_at));
+  if (!list.length) return "";
+  return `<div class="countdowns">${list.map((e) => {
+    const n = daysUntil(new Date(e.start_at));
+    const m = e.title.match(/^(\p{Extended_Pictographic}️?)\s*(.*)$/u);
+    const ic = m ? m[1] : "⏳", title = m ? m[2] : e.title;
+    return `<button class="cd" data-cd="${e.id}"><span class="ic">${ic}</span><b>${n === 0 ? "Aujourd'hui !" : n === 1 ? "Demain !" : `J-${n}`}</b><span class="t">${esc(title)}</span><small>${esc(fmtShort.format(new Date(e.start_at)))}</small></button>`;
+  }).join("")}</div>`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Version 1.9 : fil d'activité                                        */
+/* ------------------------------------------------------------------ */
+S.actFilter = "all";
+function actRow(a) {
+  const d = new Date(a.created_at);
+  return `<div class="row act"><span class="dot" style="background:${esc(personColor(a.actor_id))}"></span><div class="time" style="width:auto;font-size:20px">${esc(a.icon)}</div>
+    <div class="main"><div class="title"><b>${esc(a.actor_id === S.me.id ? "Tu" : personName(a.actor_id))}</b> ${esc(a.actor_id === S.me.id ? a.text.replace(/^a /, "as ") : a.text)}</div><div class="meta">${hm(d)}</div></div></div>`;
+}
+function blockActivity() {
+  if (!S.partner) return "";
+  const since = Date.now() - 48 * 3600e3;
+  const list = (S.activity || []).filter((a) => a.actor_id === S.partner.id && new Date(a.created_at) > since).sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 4);
+  return `<div class="card"><h2>📰 Ce qu'a fait ${esc(S.partner.display_name)} <a href="#activite">Tout voir ›</a></h2>${list.length ? list.map(actRow).join("") : `<div class="empty">Rien de nouveau depuis hier.</div>`}</div>`;
+}
+function viewActivity() {
+  const f = S.actFilter;
+  const list = (S.activity || []).filter((a) => f === "all" || a.actor_id === f).sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 200);
+  const groups = [];
+  for (const a of list) { const k = ymd(new Date(a.created_at)); const g = groups.find((x) => x.k === k); g ? g.items.push(a) : groups.push({ k, d: new Date(a.created_at), items: [a] }); }
+  const chips = [["all", "Tout"], ...S.members.map((m) => [m.id, `<span class="dot" style="background:${esc(m.color)}"></span>${esc(m.id === S.me.id ? "Moi" : m.display_name)}`])];
+  return {
+    html: `${back("Fil d'activité", "Qui a fait quoi, ces 60 derniers jours")}
+      <div class="chips">${chips.map(([v, l]) => `<button data-af="${v}" class="${f === v ? "on" : ""}">${l}</button>`).join("")}</div>
+      ${groups.length ? groups.map((g) => `<div class="group-title">${esc(relDay(g.d) === "Aujourd'hui" || relDay(g.d) === "Hier" ? relDay(g.d) : fmtDay.format(g.d))}</div><div class="card">${g.items.map(actRow).join("")}</div>`).join("") : `<div class="card"><div class="empty">Rien pour l'instant : le fil se remplit au fur et à mesure.</div></div>`}`,
+    mount(root) { $$("[data-af]", root).forEach((b) => (b.onclick = () => { S.actFilter = b.dataset.af; render(); })); },
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Version 1.9 : recherche globale                                     */
+/* ------------------------------------------------------------------ */
+S.searchQ = "";
+function searchAll(q) {
+  const nq = normTxt(q.trim()); if (nq.length < 2) return [];
+  const hit = (...f) => f.some((x) => x && normTxt(String(x)).includes(nq));
+  const out = [];
+  const add = (type, icon, label, items, sub, open) => { const r = items.slice(0, 8); if (r.length) out.push({ type, icon, label, rows: r.map((x) => ({ x, sub: sub(x), open })) }); };
+  add("ev", "📅", "Agenda", S.events.filter((e) => hit(e.title, e.location, e.notes)).sort((a, b) => b.start_at.localeCompare(a.start_at)), (e) => fmtShort.format(new Date(e.start_at)) + (e.all_day ? "" : " · " + hm(new Date(e.start_at))), (e) => eventSheet(e));
+  add("t", "✅", "Tâches", S.tasks.filter((t) => hit(t.title, t.notes)), (t) => (t.done ? "Terminée" : personName(t.assignee_id)) + (t.due_at ? " · " + dueLabel(t.due_at) : ""), (t) => taskSheet(t));
+  add("c", "🛒", "Courses", S.shopping_items.filter((i) => hit(i.name)), (i) => (S.shopping_lists.find((l) => l.id === i.list_id)?.name || "") + (i.checked ? " · dans le caddie" : ""), (i) => { S.listId = i.list_id; location.hash = "courses"; });
+  add("v", "🗂️", "Coffre", (S.vault_items || []).filter((v) => hit(v.title, v.content)), (v) => VAULT_CAT[v.category]?.[1] || "", (v) => vaultSheet(v));
+  add("w", "💡", "Envies", (S.wishes || []).filter((w) => hit(w.title, w.notes)), (w) => WISH_KIND[w.kind]?.[1] || "", (w) => wishSheet(w));
+  add("d", "🎂", "Dates importantes", visibleDates().filter((d) => hit(d.title)), (d) => fmtDM.format(nextOcc(d)), (d) => dateSheet(d));
+  add("l", "📋", "Listes", (S.checklist_items || []).filter((i) => hit(i.text)).concat((S.checklists || []).filter((l) => hit(l.name))), (i) => i.checklist_id ? (S.checklists.find((l) => l.id === i.checklist_id)?.name || "") : "Liste", (i) => { S.checklistId = i.checklist_id || i.id; location.hash = "listes"; });
+  add("m", "💌", "Petits mots", (S.love_notes || []).filter((n) => hit(n.body)), (n) => "De " + personName(n.from_id), () => { location.hash = "mots"; });
+  return out;
+}
+function viewSearch() {
+  const draw = (root) => {
+    const q = S.searchQ, res = searchAll(q), box = $("#s-res", root);
+    const mark = (txt) => { const s0 = String(txt || ""); const i = normTxt(s0).indexOf(normTxt(q.trim())); return i < 0 ? esc(s0) : esc(s0.slice(0, i)) + "<mark>" + esc(s0.slice(i, i + q.trim().length)) + "</mark>" + esc(s0.slice(i + q.trim().length)); };
+    const label = (x) => x.title || x.name || x.body || x.text || "";
+    box.innerHTML = q.trim().length < 2 ? `<p class="hint" style="text-align:center;margin-top:30px">Cherche dans l'agenda, les tâches, les courses, le coffre, les envies, les dates, les listes et les petits mots.</p>`
+      : res.length ? res.map((g, gi) => `<div class="group-title">${g.icon} ${g.label} · ${g.rows.length}</div><div class="card">${g.rows.map((r, ri) => `<div class="row" data-res="${gi}-${ri}" style="cursor:pointer"><div class="main"><div class="title">${mark(label(r.x))}</div><div class="meta">${esc(r.sub)}</div></div><span style="color:var(--muted)">›</span></div>`).join("")}</div>`).join("")
+      : `<p class="hint" style="text-align:center;margin-top:30px">Aucun résultat pour « ${esc(q)} ».</p>`;
+    $$("[data-res]", box).forEach((el) => (el.onclick = () => { const [gi, ri] = el.dataset.res.split("-").map(Number); const r = res[gi].rows[ri]; r.open(r.x); }));
+  };
+  return {
+    html: `<div class="top"><div class="back-title" style="flex:1"><a class="icon-btn" href="#accueil" aria-label="Retour">‹</a><input id="s-q" type="search" placeholder="🔎 Rechercher partout…" value="${esc(S.searchQ)}" style="flex:1"></div></div><div id="s-res"></div>`,
+    mount(root) { const i = $("#s-q", root); i.oninput = () => { S.searchQ = i.value; draw(root); }; draw(root); setTimeout(() => i.focus(), 80); },
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Version 2.0 : planning de la semaine (créneaux de 15 minutes)       */
+/* ------------------------------------------------------------------ */
+// [icône, nom, absent de la maison par défaut, couleur]
+const PLAN_KINDS = {
+  travail: ["💼", "Travail", true, "#4f7cff"], teletravail: ["💻", "Télétravail", false, "#00a3c4"],
+  trajet: ["🚗", "Trajet", true, "#f08c00"], sport: ["🏃", "Sport", true, "#2fb67c"],
+  activite: ["🎨", "Activité", true, "#9b6bff"], sortie: ["🥂", "Sortie", true, "#e64980"],
+  rdv: ["🩺", "Rendez-vous", true, "#e5484d"], courses: ["🛒", "Courses", true, "#a77d00"],
+  maison: ["🏠", "À la maison (occupé)", false, "#6c7a96"], autre: ["⭐", "Autre", true, "#6b7086"],
+};
+const JOURS_COURTS = ["D", "L", "M", "M", "J", "V", "S"];
+const JOURS_ORDRE = [1, 2, 3, 4, 5, 6, 0];
+const PX = 1.2; // pixels par minute (15 min = 18 px)
+S.planDay = startOfDay(new Date()); S.planMode = "jour";
+const planRange = () => store.get("nousdeux-plan-plage", "jour") === "tout" ? [0, 24] : [6, 24];
+const minLabel = (m) => (m >= 1440 ? "minuit" : `${Math.floor(m / 60)}h${pad(m % 60)}`);
+const minTime = (m) => `${pad(Math.floor(m / 60) % 24)}:${pad(m % 60)}`;
+const mondayOf = (d) => addDays(startOfDay(d), -((d.getDay() + 6) % 7));
+
+function occurs(b, date) {
+  const k = ymd(date);
+  if (b.on_date) return b.on_date === k;
+  return (b.weekdays || []).includes(date.getDay()) && !(b.skip_dates || []).includes(k);
+}
+function dayBlocks(pid, date) {
+  return (S.schedule_blocks || []).filter((b) => b.profile_id === pid && occurs(b, date)).sort((a, b) => a.start_min - b.start_min || b.end_min - a.end_min);
+}
+function mergeIntervals(list) {
+  const out = [];
+  for (const [s0, e0] of list.sort((a, b) => a[0] - b[0])) { const l = out[out.length - 1]; if (l && s0 <= l[1]) l[1] = Math.max(l[1], e0); else out.push([s0, e0]); }
+  return out;
+}
+const awayIntervals = (pid, date) => mergeIntervals(dayBlocks(pid, date).filter((b) => b.away).map((b) => [b.start_min, b.end_min]));
+function daySummary(pid, date) {
+  const aw = awayIntervals(pid, date);
+  if (!aw.length) return { home: true, text: dayBlocks(pid, date).length ? "🏠 À la maison toute la journée" : "🏠 Rien de prévu : à la maison" };
+  const part = aw[0][0], rentre = aw[aw.length - 1][1];
+  const pauses = aw.slice(0, -1).map((x, i) => [x[1], aw[i + 1][0]]).filter(([a, b]) => b - a >= 30); // pauses d'au moins 30 min
+  const gaps = pauses.length ? ` (repasse à la maison ${pauses.map(([a, b]) => `${minLabel(a)}–${minLabel(b)}`).join(", ")})` : "";
+  return { home: false, part, rentre, text: `🚪 Part à <b>${minLabel(part)}</b> · 🏠 rentre à <b>${minLabel(rentre)}</b>${gaps}` };
+}
+function togetherIntervals(date) {
+  if (!S.partner) return [];
+  const busy = mergeIntervals([...awayIntervals(S.me.id, date), ...awayIntervals(S.partner.id, date)]);
+  const out = []; let cur = 7 * 60;
+  for (const [a, b] of busy) { if (a > cur) out.push([cur, a]); cur = Math.max(cur, b); }
+  if (cur < 1440) out.push([cur, 1440]);
+  return out.filter(([a, b]) => b - a >= 30);
+}
+function nowStatus(pid) {
+  const now = new Date(), m = now.getHours() * 60 + now.getMinutes();
+  const bl = dayBlocks(pid, now);
+  const cur = bl.filter((b) => b.start_min <= m && m < b.end_min).sort((a, b) => Number(b.away) - Number(a.away))[0];
+  const aw = awayIntervals(pid, now);
+  if (cur) {
+    const [ic] = PLAN_KINDS[cur.kind] || PLAN_KINDS.autre;
+    const inAway = aw.find(([a, b]) => a <= m && m < b);
+    return `${ic} ${esc(cur.label)} jusqu'à ${minLabel(cur.end_min)}${inAway && inAway[1] > cur.end_min ? ` · rentre à ${minLabel(inAway[1])}` : inAway ? ` · rentre à ${minLabel(inAway[1])}` : ""}`;
+  }
+  const inAway = aw.find(([a, b]) => a <= m && m < b);
+  if (inAway) return `🚪 Absent·e · rentre à ${minLabel(inAway[1])}`;
+  const next = aw.find(([a]) => a > m);
+  const nb = next && bl.find((b) => b.away && b.start_min === next[0]);
+  return `🏠 À la maison${next ? ` · repart à ${minLabel(next[0])}${nb ? ` (${esc(nb.label)})` : ""}` : ""}`;
+}
+function blockWhereIs() {
+  if (!(S.schedule_blocks || []).length) return "";
+  const t = togetherIntervals(new Date()).filter(([, b]) => b > new Date().getHours() * 60 + new Date().getMinutes());
+  return `<div class="card"><h2>📍 Qui est où ? <a href="#planning">Planning ›</a></h2>
+    ${S.members.map((m) => `<div class="row"><span class="dot" style="background:${esc(m.color)}"></span><div class="main"><div class="title">${esc(m.id === S.me.id ? "Moi" : m.display_name)}</div><div class="meta">${nowStatus(m.id)}</div></div></div>`).join("")}
+    ${t.length ? `<div class="hint" style="margin-top:6px">💞 Ensemble à la maison : ${t.map(([a, b]) => `${minLabel(a)} → ${minLabel(b)}`).join(", ")}</div>` : ""}</div>`;
+}
+
+function viewPlanning() {
+  const day = S.planDay, mon = mondayOf(day);
+  const week = Array.from({ length: 7 }, (_, i) => addDays(mon, i));
+  const people = [S.me, ...(S.partner ? [S.partner] : [])];
+  const [h0, h1] = planRange();
+  const H = (h1 - h0) * 60 * PX;
+  const fmtW = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short" });
+  const toggle = `<div class="chips"><a class="chip-link" href="#agenda">📅 Calendrier</a><a class="chip-link on" href="#planning">🕒 Planning</a></div>`;
+  const head = `<div class="top"><div><h1>Planning</h1><div class="sub">Semaine du ${esc(fmtW.format(mon))} au ${esc(fmtW.format(addDays(mon, 6)))}</div></div>
+    <div class="top-actions"><button class="icon-btn" id="pw-prev" aria-label="Semaine précédente">‹</button><button class="icon-btn" id="pw-next" aria-label="Semaine suivante">›</button></div></div>
+    ${toggle}
+    <div class="seg" data-seg="pmode" style="margin-bottom:12px">${[["jour", "🕒 Jour"], ["semaine", "🗓️ Semaine"]].map(([v, l]) => `<button type="button" data-pm="${v}" class="${S.planMode === v ? "on" : ""}">${l}</button>`).join("")}</div>`;
+
+  if (S.planMode === "semaine") {
+    const html = head + `<div class="card pweek">
+      <div class="pw-row pw-head"><span></span>${people.map((p) => `<b><span class="dot" style="background:${esc(p.color)}"></span> ${esc(p.id === S.me.id ? "Moi" : p.display_name)}</b>`).join("")}</div>
+      ${week.map((d) => `<button class="pw-row ${sameDay(d, new Date()) ? "today" : ""}" data-pday="${ymd(d)}"><span class="pw-day">${esc(new Intl.DateTimeFormat("fr-FR", { weekday: "short", day: "numeric" }).format(d))}</span>
+        ${people.map((p) => { const sm = daySummary(p.id, d); const extras = dayBlocks(p.id, d).filter((b) => !["travail", "trajet"].includes(b.kind)).slice(0, 3);
+          return `<span class="pw-cell">${sm.home ? "🏠" : `${minLabel(sm.part)} → ${minLabel(sm.rentre)}`}${extras.length ? `<small>${extras.map((b) => `${(PLAN_KINDS[b.kind] || PLAN_KINDS.autre)[0]} ${minLabel(b.start_min)}`).join(" · ")}</small>` : ""}</span>`; }).join("")}
+      </button>`).join("")}</div>
+      <p class="hint">« 8h00 → 17h30 » : heure de départ et de retour à la maison. 🏠 = à la maison toute la journée. Touche un jour pour voir le détail.</p>`;
+    return { html, fab: () => blockSheet(null, { date: day }), mount: (root) => bindPlanCommon(root) };
+  }
+
+  const nowM = new Date().getHours() * 60 + new Date().getMinutes();
+  const together = togetherIntervals(day);
+  const col = (p) => {
+    const bl = dayBlocks(p.id, day);
+    const evs = S.events.filter((e) => !e.all_day && sameDay(e.start_at, day) && (e.owner_id == null || e.owner_id === p.id));
+    // créneaux qui se chevauchent : affichés côte à côte
+    const lanes = []; const pos = new Map();
+    for (const b of bl) { let i = lanes.findIndex((end) => end <= b.start_min); if (i < 0) { i = lanes.length; lanes.push(0); } lanes[i] = b.end_min; pos.set(b.id, i); }
+    const n = Math.max(1, lanes.length);
+    return `<div class="pcol ${p.id === S.me.id ? "mine" : "theirs"}" data-col="${p.id}" style="height:${H}px">
+      ${evs.map((e) => { const d0 = new Date(e.start_at), st = d0.getHours() * 60 + d0.getMinutes(), en = e.end_at ? new Date(e.end_at).getHours() * 60 + new Date(e.end_at).getMinutes() : st + 60;
+        const top = (Math.max(st, h0 * 60) - h0 * 60) * PX, hh = Math.max(18, (Math.min(en, h1 * 60) - Math.max(st, h0 * 60)) * PX);
+        return en <= h0 * 60 || st >= h1 * 60 ? "" : `<div class="pevent" style="top:${top}px;height:${hh}px">📅 ${esc(e.title)}</div>`; }).join("")}
+      ${bl.map((b) => { const [ic, , , color] = PLAN_KINDS[b.kind] || PLAN_KINDS.autre;
+        const st = Math.max(b.start_min, h0 * 60), en = Math.min(b.end_min, h1 * 60); if (en <= st) return "";
+        const top = (st - h0 * 60) * PX, hh = (en - st) * PX, i = pos.get(b.id);
+        return `<div class="pblock ${b.away ? "" : "home"}" data-blk="${b.id}" style="top:${top}px;height:${hh - 2}px;left:${(i / n) * 100}%;width:calc(${100 / n}% - 3px);--c:${color}">
+          <b>${ic} ${esc(b.label)}</b>${hh > 34 ? `<small>${minLabel(b.start_min)}–${minLabel(b.end_min)}${b.weekdays ? " · 🔁" : ""}</small>` : ""}</div>`; }).join("")}
+    </div>`;
+  };
+  const html = head + `
+    <div class="pdays">${week.map((d) => `<button data-pday="${ymd(d)}" class="${sameDay(d, day) ? "on" : ""} ${sameDay(d, new Date()) ? "today" : ""}"><small>${JOURS_COURTS[d.getDay()]}</small>${d.getDate()}</button>`).join("")}</div>
+    <div class="card psum">
+      <div class="group-title" style="margin:0 0 6px">${esc(fmtDay.format(day))}</div>
+      ${people.map((p) => `<div class="psum-row"><span class="dot" style="background:${esc(p.color)}"></span><b>${esc(p.id === S.me.id ? "Moi" : p.display_name)}</b><span>${daySummary(p.id, day).text}</span></div>`).join("")}
+      ${S.partner ? `<div class="psum-row together">💞 <b>Ensemble à la maison</b><span>${together.length ? together.map(([a, b]) => `${minLabel(a)} → ${minLabel(b)}`).join(" · ") : "pas de créneau commun ce jour-là"}</span></div>` : ""}
+    </div>
+    <div class="pgrid-head"><span></span>${people.map((p) => `<b style="color:${esc(p.color)}">${esc(p.id === S.me.id ? "Moi" : p.display_name)}</b>`).join("")}</div>
+    <div class="pgrid" style="height:${H}px">
+      <div class="paxis">${Array.from({ length: h1 - h0 }, (_, i) => `<span style="top:${i * 60 * PX}px">${h0 + i}h</span>`).join("")}</div>
+      ${people.map(col).join("")}
+      ${sameDay(day, new Date()) && nowM >= h0 * 60 && nowM < h1 * 60 ? `<div class="pnow" style="top:${(nowM - h0 * 60) * PX}px"></div>` : ""}
+    </div>
+    <div class="plegend">${Object.values(PLAN_KINDS).map(([ic, l, , c]) => `<span><i style="background:${c}"></i>${ic} ${l.split(" (")[0]}</span>`).join("")}<span><i class="ev"></i>📅 Agenda</span></div>
+    <div class="switch"><span>Afficher aussi la nuit (0h – 6h)</span><input type="checkbox" id="p-night" ${h0 === 0 ? "checked" : ""}></div>
+    <p class="hint">Touche ta colonne à l'heure voulue pour ajouter un créneau (par 15 min). Les créneaux « absent » comptent pour les heures de départ et de retour. ${S.partner ? `Le planning de ${esc(S.partner.display_name)} se modifie depuis son téléphone.` : ""}</p>`;
+  return {
+    html, fab: () => blockSheet(null, { date: day }),
+    mount(root) {
+      bindPlanCommon(root);
+      $("#p-night", root).onchange = (e) => { store.set("nousdeux-plan-plage", e.target.checked ? "tout" : "jour"); render(); };
+      $$(".pcol", root).forEach((c) => (c.onclick = (e) => {
+        const blk = e.target.closest("[data-blk]");
+        if (c.dataset.col !== S.me.id) { if (blk) toast(`C'est le planning de ${S.partner?.display_name || "l'autre"} : il se modifie depuis son téléphone.`); return; }
+        if (blk) return blockSheet(S.schedule_blocks.find((b) => b.id === blk.dataset.blk), { date: day });
+        const y = e.clientY - c.getBoundingClientRect().top;
+        const start = Math.min(1425, h0 * 60 + Math.floor(y / PX / 15) * 15);
+        blockSheet(null, { date: day, start });
+      }));
+      // se placer sur l'heure actuelle (ou 7h)
+      if (!render.planScrolled) { render.planScrolled = true; const target = $(".pnow", root) || null; const y = target ? target.getBoundingClientRect().top + window.scrollY - 220 : 0; if (y > 0) setTimeout(() => window.scrollTo(0, y), 30); }
+    },
+  };
+}
+function bindPlanCommon(root) {
+  $$("[data-pm]", root).forEach((b) => (b.onclick = () => { S.planMode = b.dataset.pm; render(); }));
+  $$("[data-pday]", root).forEach((b) => (b.onclick = () => { S.planDay = dateFromYMD(b.dataset.pday); S.planMode = "jour"; render(); }));
+  $("#pw-prev", root).onclick = () => { S.planDay = addDays(S.planDay, -7); render(); };
+  $("#pw-next", root).onclick = () => { S.planDay = addDays(S.planDay, 7); render(); };
+}
+
+function blockSheet(b, ctx = {}) {
+  const isNew = !b;
+  const date = ctx.date || S.planDay;
+  const start = b ? b.start_min : ctx.start ?? 8 * 60;
+  const end = b ? b.end_min : Math.min(1440, start + 60);
+  const kind = b?.kind || "travail";
+  const rep = b ? (b.weekdays ? "semaine" : "jour") : "jour";
+  const wd = new Set(b?.weekdays || [date.getDay()]);
+  const opts = (sel, from, to) => { let h = ""; for (let m = from; m <= to; m += 15) h += `<option value="${m}" ${m === sel ? "selected" : ""}>${m === 1440 ? "24:00 (minuit)" : minTime(m)}</option>`; return h; };
+  openSheet(`<h3>${isNew ? "Nouveau créneau" : "Modifier le créneau"}</h3>
+    <form id="f">
+      <label class="f">Quoi ?</label>
+      <div class="kinds">${Object.entries(PLAN_KINDS).map(([k, [ic, l, , c]]) => `<button type="button" data-k="${k}" class="${k === kind ? "on" : ""}" style="--c:${c}">${ic}<small>${l.split(" (")[0]}</small></button>`).join("")}</div>
+      <label class="f">Nom affiché</label><input name="label" required maxlength="40" value="${esc(b?.label || PLAN_KINDS[kind][1].split(" (")[0])}">
+      <div class="two"><div><label class="f">De</label><select name="start">${opts(start, 0, 1425)}</select></div><div><label class="f">À</label><select name="end">${opts(end, 15, 1440)}</select></div></div>
+      <div class="switch"><span>🚪 Absent·e de la maison<br><small class="hint">Compte pour les heures de départ et de retour</small></span><input type="checkbox" name="away" ${(b ? b.away : PLAN_KINDS[kind][2]) ? "checked" : ""}></div>
+      <label class="f">Quand ?</label>
+      ${segHTML("rep", [["jour", `Seulement le ${new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "short" }).format(b?.on_date ? dateFromYMD(b.on_date) : date)}`], ["semaine", "🔁 Chaque semaine"]], rep)}
+      <div id="wdbox" ${rep === "semaine" ? "" : 'style="display:none"'}>
+        <div class="wdays">${JOURS_ORDRE.map((d) => `<button type="button" data-wd="${d}" class="${wd.has(d) ? "on" : ""}">${JOURS_COURTS[d]}</button>`).join("")}</div>
+        <div class="chips" style="margin-top:8px"><button type="button" id="wd-lv">Lun → Ven</button><button type="button" id="wd-we">Week-end</button><button type="button" id="wd-all">Tous les jours</button></div>
+      </div>
+      <button class="btn" type="submit">${isNew ? "Ajouter" : "Enregistrer"}</button>
+      ${isNew ? "" : b.weekdays ? `<button class="btn ghost" type="button" id="del-one">Retirer seulement le ${esc(new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric" }).format(date))}</button><button class="btn danger" type="button" id="del">Supprimer pour toutes les semaines</button>` : `<button class="btn danger" type="button" id="del">Supprimer</button>`}
+    </form>`, (root) => {
+    bindSegs(root);
+    const f = $("#f", root);
+    let k = kind, labelTouched = !!b;
+    f.label.oninput = () => (labelTouched = true);
+    $$("[data-k]", root).forEach((x) => (x.onclick = () => {
+      k = x.dataset.k; $$("[data-k]", root).forEach((y) => y.classList.toggle("on", y === x));
+      if (!labelTouched) f.label.value = PLAN_KINDS[k][1].split(" (")[0];
+      f.away.checked = PLAN_KINDS[k][2];
+    }));
+    $('.seg[data-seg="rep"]', root).addEventListener("change", () => ($("#wdbox", root).style.display = segVal(root, "rep") === "semaine" ? "" : "none"));
+    const setWd = (arr) => $$("[data-wd]", root).forEach((x) => x.classList.toggle("on", arr.includes(+x.dataset.wd)));
+    $$("[data-wd]", root).forEach((x) => (x.onclick = () => x.classList.toggle("on")));
+    $("#wd-lv", root).onclick = () => setWd([1, 2, 3, 4, 5]);
+    $("#wd-we", root).onclick = () => setWd([6, 0]);
+    $("#wd-all", root).onclick = () => setWd([0, 1, 2, 3, 4, 5, 6]);
+    f.start.onchange = () => { if (+f.end.value <= +f.start.value) f.end.value = String(Math.min(1440, +f.start.value + 60)); };
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      const st = +f.start.value, en = +f.end.value;
+      if (en <= st) return toast("⚠️ L'heure de fin doit être après l'heure de début");
+      const weekly = segVal(root, "rep") === "semaine";
+      const days = $$("[data-wd].on", root).map((x) => +x.dataset.wd);
+      if (weekly && !days.length) return toast("⚠️ Choisis au moins un jour");
+      const row = { kind: k, label: f.label.value.trim() || PLAN_KINDS[k][1], away: f.away.checked, start_min: st, end_min: en,
+        weekdays: weekly ? days : null, on_date: weekly ? null : (b?.on_date || ymd(date)) };
+      closeSheet();
+      if (isNew) await safe(() => api.insert("schedule_blocks", { household_id: S.household.id, profile_id: S.me.id, skip_dates: [], ...row }), "🕒 Créneau ajouté");
+      else await safe(() => api.update("schedule_blocks", b.id, row), "Enregistré");
+    };
+    $("#del-one", root)?.addEventListener("click", async () => { closeSheet(); await safe(() => api.update("schedule_blocks", b.id, { skip_dates: [...(b.skip_dates || []), ymd(date)] }), "Retiré pour ce jour"); });
+    $("#del", root)?.addEventListener("click", async () => { if (confirm("Supprimer ce créneau ?")) { closeSheet(); await safe(() => api.remove("schedule_blocks", b.id), "Supprimé"); } });
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Vue : Connecter Google Agenda / Calendrier Apple (tuto)             */
+/* ------------------------------------------------------------------ */
+const IS_IOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+S.cal = { loaded: false, loading: false, link: null, connector: null, platform: IS_IOS ? "ios" : "android" };
+
+function ago(iso) {
+  if (!iso) return "";
+  const min = Math.round((Date.now() - new Date(iso)) / 60000);
+  if (min < 1) return "à l'instant";
+  if (min < 60) return `il y a ${min} min`;
+  if (min < 1440) return `il y a ${Math.round(min / 60)} h`;
+  return "le " + fmtShort.format(new Date(iso));
+}
+function loadCal(force) {
+  const C = S.cal;
+  if (C.loading || (C.loaded && !force)) return;
+  C.loading = true;
+  Promise.all([api.calendarLink(), api.pingConnector()])
+    .then(([link, ok]) => { C.link = link; C.connector = ok; })
+    .catch((e) => { C.error = e.message; C.connector = false; })
+    .finally(() => { C.loaded = true; C.loading = false; if (route() === "agendas") render(); });
+}
+const copyBtn = (text, label = "📋 Copier") => `<button class="btn ghost small" data-copy="${esc(text)}">${label}</button>`;
+
+function viewCalendars() {
+  const C = S.cal;
+  loadCal(false);
+  const ios = C.platform === "ios";
+  const other = S.partner?.display_name || "l'autre";
+  const link = C.link;
+  const feed = link ? `${api.functionUrl}?feed=${link.feed_token}` : "";
+  const webcal = feed.replace(/^https:/, "webcal:");
+  const gcal = "https://calendar.google.com/calendar/r?cid=" + encodeURIComponent(webcal);
+  const ready = C.loaded && link && C.connector;
+
+  let status = "";
+  if (link?.ics_url) {
+    status = !link.synced_at ? `<div class="status wait">⏳ Lien enregistré, import en cours…</div>`
+      : link.sync_error ? `<div class="status bad">⚠️ ${esc(link.sync_error)}<br><small>Dernier essai ${esc(ago(link.synced_at))}</small></div>`
+      : `<div class="status good">✅ ${link.event_count ?? 0} événement(s) importé(s) · ${esc(ago(link.synced_at))}<br><small>Mise à jour automatique toutes les 15 minutes.</small></div>`;
+  }
+
+  const install = `
+    <div class="card warn">
+      <h2>⚙️ Une dernière installation (une seule fois)</h2>
+      <p class="hint">Le « connecteur d'agendas » n'est pas encore installé dans Supabase. C'est lui qui fait le lien entre NousDeux et Google / Apple. À faire <b>une seule fois</b>, depuis un ordinateur, par la personne qui a créé le projet Supabase.</p>
+      <ol class="steps">
+        <li>Dans Supabase, ouvre <b>SQL Editor</b>, colle à nouveau le fichier <code>supabase/schema.sql</code> (version 1.1) et clique sur <b>Run</b>.</li>
+        <li>Dans le menu de gauche, ouvre <b>Edge Functions</b> → <b>Deploy a new function</b> → <b>Via Editor</b>.</li>
+        <li>Nomme la fonction exactement : <span class="mono inline">${FN_NAME}</span> ${copyBtn(FN_NAME, "📋")}</li>
+        <li>Efface le code d'exemple, colle tout le fichier <code>supabase/functions/nousdeux-agenda/index.ts</code>, puis clique sur <b>Deploy</b>.</li>
+        <li>Dans la fonction, onglet <b>Details</b> : <b>désactive « Verify JWT »</b> puis <b>Save</b>. Sans ça, Google et Apple seront refusés. (Si tu redéploies la fonction plus tard, vérifie que l'interrupteur est resté désactivé.)</li>
+        <li>Reviens ici et appuie sur « Vérifier ».</li>
+      </ol>
+      <button class="btn" id="recheck">🔄 Vérifier l'installation</button>
+    </div>`;
+
+  const partA = ios ? `
+      <ol class="steps">
+        <li><b>Touche le bouton ci-dessous.</b> L'iPhone propose de s'abonner : touche <b>« S'abonner »</b>, puis <b>« Ajouter »</b> (choisis le compte <b>iCloud</b> si on te le demande).
+          <a class="btn big" ${ready ? `href="${esc(webcal)}"` : ""} data-need>➕ S'abonner dans Calendrier</a></li>
+        <li>C'est tout ! Ouvre l'app <b>Calendrier</b> : un calendrier <b>« NousDeux »</b> apparaît.</li>
+      </ol>
+      <details><summary>Le bouton ne fait rien ? Méthode manuelle</summary>
+        <ol class="steps">
+          <li>Copie ton lien personnel : ${copyBtn(webcal)}</li>
+          <li>Ouvre l'app <b>Calendrier</b> → <b>Calendriers</b> (en bas de l'écran) → <b>Ajouter un calendrier</b> → <b>Ajouter un calendrier avec abonnement</b>.</li>
+          <li>Colle le lien → <b>Rechercher</b> → <b>Ajouter</b>.</li>
+        </ol></details>
+      <p class="hint">🔄 L'iPhone actualise lui-même ce calendrier régulièrement. Pour forcer : dans Calendrier → <b>Calendriers</b>, tire la liste vers le bas.</p>`
+    : `
+      <ol class="steps">
+        <li><b>Touche le bouton ci-dessous.</b> Google Agenda s'ouvre (version web) et demande « Ajouter l'agenda ? » : touche <b>Ajouter</b>. Vérifie en haut que c'est bien ton compte Google.
+          <a class="btn big" ${ready ? `href="${esc(gcal)}" target="_blank" rel="noopener"` : ""} data-need>➕ Ajouter à Google Agenda</a></li>
+        <li>Sur ton téléphone, ouvre l'appli <b>Google Agenda</b> → menu <b>☰</b> → <b>⚙️ Paramètres</b> → touche <b>« NousDeux »</b> → active <b>« Synchroniser »</b>.</li>
+        <li>Un agenda <b>« NousDeux »</b> apparaît dans ton Google Agenda. 🎉</li>
+      </ol>
+      <details><summary>Le bouton ne marche pas ? Méthode manuelle (sur ordinateur)</summary>
+        <ol class="steps">
+          <li>Copie ton lien personnel : ${copyBtn(feed)}</li>
+          <li>Sur un ordinateur, ouvre <b>calendar.google.com</b>.</li>
+          <li>À gauche, à côté de <b>« Autres agendas »</b>, clique sur <b>+</b> → <b>« À partir de l'URL »</b>.</li>
+          <li>Colle le lien → <b>« Ajouter l'agenda »</b>. Puis fais l'étape 2 ci-dessus sur ton téléphone.</li>
+        </ol></details>
+      <p class="hint">⏱️ Google relit ce type d'agenda <b>à son rythme</b> : un changement peut mettre plusieurs heures (parfois jusqu'à 24 h) à apparaître. Pour le temps réel, ce sont NousDeux et ses notifications qui prennent le relais.</p>`;
+
+  const partB = ios ? `
+      <ol class="steps">
+        <li>Ouvre l'app <b>Calendrier</b> → <b>Calendriers</b> (en bas).</li>
+        <li>Touche le <b>ⓘ</b> à côté du calendrier <b>iCloud</b> que tu veux afficher.</li>
+        <li>Active <b>« Calendrier public »</b>, puis touche <b>« Partager le lien »</b> → <b>« Copier »</b>.</li>
+        <li>Colle le lien dans la case ci-dessous et appuie sur <b>Enregistrer</b>.</li>
+      </ol>
+      <p class="hint">🔐 « Public » veut dire : toute personne qui possède ce lien peut lire ce calendrier. Le lien est long et introuvable tant que tu ne le diffuses pas. Astuce : crée un calendrier iCloud à part (ex. « Perso ») et ne rends public que celui-là.</p>`
+    : `
+      <ol class="steps">
+        <li>Sur un <b>ordinateur</b>, ouvre <b>calendar.google.com</b>. (Sur le téléphone : Chrome → menu ⋮ → coche <b>« Version pour ordinateur »</b>.)</li>
+        <li>Clique sur la roue <b>⚙️</b> en haut à droite → <b>Paramètres</b>.</li>
+        <li>À gauche, sous <b>« Paramètres de mes agendas »</b>, clique sur <b>ton nom</b>.</li>
+        <li>Descends jusqu'à <b>« Intégrer l'agenda »</b>, puis <b>« Adresse secrète au format iCal »</b> → icône <b>copier</b>.</li>
+        <li>Colle le lien dans la case ci-dessous et appuie sur <b>Enregistrer</b>.</li>
+      </ol>
+      <p class="hint">🔐 Prends bien l'adresse <b>secrète</b> (pas l'« adresse publique »). Ne la donne à personne d'autre : elle permet de lire ton agenda.</p>`;
+
+  const html = `
+    <div class="top"><div class="back-title"><a class="icon-btn" href="#plus" aria-label="Retour">‹</a><h1>Connecter mes agendas</h1></div></div>
+    <div class="card intro">
+      <p>Imagine <b>deux tuyaux</b> entre NousDeux et l'agenda de ton téléphone :</p>
+      <div class="pipes"><div><b>①</b> NousDeux <span>→</span> ton agenda</div><div><b>②</b> Ton agenda <span>→</span> NousDeux</div></div>
+      <p class="hint">Tu peux brancher l'un, l'autre ou les deux. Chacun le fait sur son propre téléphone.</p>
+    </div>
+    <div class="chips">
+      <button data-pf="android" class="${!ios ? "on" : ""}">🤖 Android</button>
+      <button data-pf="ios" class="${ios ? "on" : ""}">🍏 iPhone</button>
+    </div>
+    ${!C.loaded ? `<div class="card"><div class="empty">Vérification du connecteur…</div></div>`
+      : !C.connector && !api.demo ? install
+      : `<div class="ok-line">✅ Connecteur d'agendas installé</div>`}
+
+    <div class="group-title">① Voir NousDeux dans ${ios ? "le Calendrier de l'iPhone" : "Google Agenda"}</div>
+    <div class="card">
+      <p class="hint" style="margin-top:0">Ce que tu verras : <b>💞</b> les événements « nous deux », <b>[${esc(other)}]</b> ceux de ${esc(other)}, tes événements à toi, et <b>✅</b> tes tâches qui ont une échéance. C'est en <b>lecture seule</b> : pour modifier, passe par NousDeux.</p>
+      ${partA}
+    </div>
+
+    <div class="group-title">② Voir ${ios ? "ton calendrier iPhone (iCloud)" : "ton Google Agenda"} dans NousDeux</div>
+    <div class="card">
+      <p class="hint" style="margin-top:0">Tes rendez-vous perso apparaîtront en <b>pointillés 🔒</b> dans l'agenda de NousDeux, pour que ${esc(other)} voie quand tu es pris.</p>
+      ${partB}
+      <label class="f">Lien de mon agenda</label>
+      <input id="ics" type="url" inputmode="url" autocomplete="off" placeholder="${ios ? "webcal://p00-caldav.icloud.com/…" : "https://calendar.google.com/calendar/ical/…/basic.ics"}" value="${esc(link?.ics_url || "")}">
+      <div class="switch"><span>Ne montrer que « Occupé » à ${esc(other)}<br><small class="hint">Les titres de tes rendez-vous restent privés.</small></span><input type="checkbox" id="busy" ${link?.busy_only ? "checked" : ""}></div>
+      ${status}
+      <button class="btn" id="save-ics" ${!ready ? "disabled" : ""}>Enregistrer et importer</button>
+      ${link?.ics_url ? `<button class="btn ghost" id="resync">🔄 Réimporter maintenant</button><button class="btn danger" id="unlink">Déconnecter mon agenda</button>` : ""}
+    </div>
+
+    <div class="group-title">Questions fréquentes</div>
+    <div class="card faq">
+      <details><summary>Est-ce que ${esc(other)} voit mon agenda perso en entier ?</summary><p>Seulement les événements des 2 dernières semaines et des 6 prochains mois. Et si tu actives « Ne montrer que Occupé », juste des créneaux « Occupé » sans titre ni lieu.</p></details>
+      <details><summary>Je modifie un rendez-vous dans Google / iPhone, quand le voit-on dans NousDeux ?</summary><p>Dans les 15 minutes (ou tout de suite avec « Réimporter maintenant »).</p></details>
+      <details><summary>Je modifie un événement dans NousDeux, quand le voit-on dans mon agenda ?</summary><p>${ios ? "L'iPhone actualise régulièrement de lui-même ; tu peux forcer en tirant la liste des calendriers vers le bas." : "Google décide seul du moment : en général quelques heures, parfois jusqu'à 24 h."} Les notifications NousDeux, elles, sont instantanées.</p></details>
+      <details><summary>Comment arrêter ?</summary><p>① ${ios ? "Calendrier → Calendriers → ⓘ à côté de « NousDeux » → Supprimer le calendrier." : "Google Agenda (web) → ⚙️ Paramètres → « NousDeux » → Se désabonner."} ② Bouton « Déconnecter mon agenda » ci-dessus.</p></details>
+      <details><summary>Mon lien a fuité, que faire ?</summary><p>${ios ? "Désactive puis réactive « Calendrier public » : l'iPhone crée un nouveau lien." : "Dans Google Agenda → Paramètres → ton agenda → « Réinitialiser » l'adresse secrète."} Colle ensuite le nouveau lien ici.</p></details>
+    </div>`;
+
+  return {
+    html, mount(root) {
+      $$("[data-pf]", root).forEach((b) => (b.onclick = () => { C.platform = b.dataset.pf; render(); }));
+      $$("[data-copy]", root).forEach((b) => (b.onclick = () => {
+        if (!ready && !b.dataset.copy.startsWith(FN_NAME)) return toast("Installe d'abord le connecteur (encadré ci-dessus).");
+        navigator.clipboard?.writeText(b.dataset.copy).then(() => toast("Copié ✅"), () => toast("Copie impossible : appuie longuement pour sélectionner."));
+      }));
+      $$("[data-need]", root).forEach((a) => a.addEventListener("click", (e) => {
+        if (!ready) { e.preventDefault(); toast("Installe d'abord le connecteur (encadré ci-dessus)."); }
+        else if (api.demo) { e.preventDefault(); toast("🧪 En mode démo, ce bouton ouvrirait " + (ios ? "le Calendrier de l'iPhone" : "Google Agenda") + " pour s'abonner."); }
+      }));
+      $("#recheck", root)?.addEventListener("click", () => { C.loaded = false; render(); loadCal(true); });
+      const doSync = async (msg) => {
+        const l = await safe(() => api.syncNow(C.link.feed_token));
+        if (l) { C.link = l; scheduleReload("external_events"); render(); toast(l.sync_error ? "⚠️ Import impossible : voir le message" : msg || `✅ ${l.event_count ?? 0} événement(s) importé(s)`); }
+      };
+      $("#save-ics", root)?.addEventListener("click", async (e) => {
+        const v = $("#ics", root).value.trim();
+        if (!/^(https?|webcal):\/\//i.test(v)) return toast("⚠️ Colle un lien qui commence par https:// ou webcal://");
+        e.target.disabled = true; e.target.textContent = "Import en cours…";
+        await safe(() => api.saveCalendarLink({ ics_url: v, busy_only: $("#busy", root).checked, synced_at: null, sync_error: null }));
+        C.link = { ...C.link, ics_url: v, busy_only: $("#busy", root).checked, synced_at: null };
+        await doSync();
+      });
+      $("#busy", root).onchange = async (e) => { if (C.link?.ics_url) { await safe(() => api.saveCalendarLink({ busy_only: e.target.checked })); C.link.busy_only = e.target.checked; await doSync("Réglage enregistré ✅"); } };
+      $("#resync", root)?.addEventListener("click", () => doSync());
+      $("#unlink", root)?.addEventListener("click", async () => {
+        if (!confirm("Ne plus afficher ton agenda perso dans NousDeux ?")) return;
+        await safe(() => api.saveCalendarLink({ ics_url: null, synced_at: null, sync_error: null, event_count: null }));
+        const mine = (S.external_events || []).filter((x) => x.profile_id === S.me.id).map((x) => x.id);
+        if (mine.length) await safe(() => api.remove("external_events", mine));
+        C.link = { ...C.link, ics_url: null, synced_at: null, sync_error: null };
+        render(); toast("Agenda déconnecté");
+      });
+    },
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Notifications de l'appli elle-même (Web Push)                       */
+/* ------------------------------------------------------------------ */
+const PUSH_OK = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const STANDALONE = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+S.push = { checked: false, subscribed: false, endpoint: null, busy: false };
+const b64ToBytes = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
+async function swReady(ms = 6000) {
+  return Promise.race([navigator.serviceWorker.ready, new Promise((_, rej) => setTimeout(() => rej(new Error("Service worker indisponible")), ms))]);
+}
+async function checkPush() {
+  if (!PUSH_OK || api.demo) { S.push.checked = true; return; }
+  try { const reg = await swReady(); const sub = await reg.pushManager.getSubscription(); S.push.subscribed = !!sub; S.push.endpoint = sub?.endpoint || null; }
+  catch { /* pas encore prêt */ }
+  S.push.checked = true;
+}
+async function enablePush() {
+  // 1) l'autorisation doit être demandée tout de suite après l'appui (obligatoire sur iPhone)
+  const perm = await Notification.requestPermission();
+  if (perm !== "granted") { toast(perm === "denied" ? "🔕 Notifications refusées : voir l'explication ci-dessous" : "Autorisation non donnée"); render(); return; }
+  S.push.busy = true; render();
+  try {
+    const key = await api.vapidKey();
+    const reg = await swReady();
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(key) });
+    const j = sub.toJSON();
+    const label = IS_IOS ? "iPhone" : /android/i.test(navigator.userAgent) ? "Android" : "Ordinateur";
+    await api.savePushSub(j.endpoint, j.keys.p256dh, j.keys.auth, label);
+    S.push.subscribed = true; S.push.endpoint = j.endpoint;
+    toast("🔔 Notifications activées sur ce téléphone !");
+    api.rpc("test_notification", { p_kind: "test" }).catch(() => {});
+  } catch (e) { console.error(e); toast("⚠️ " + (e.message || e), "", 5000); }
+  S.push.busy = false; render();
+}
+async function disablePush() {
+  try {
+    const reg = await swReady(); const sub = await reg.pushManager.getSubscription();
+    if (sub) { await api.deletePushSub(sub.endpoint).catch(() => {}); await sub.unsubscribe(); }
+    S.push.subscribed = false; S.push.endpoint = null; toast("🔕 Notifications désactivées sur ce téléphone");
+  } catch (e) { toast("⚠️ " + e.message); }
+  render();
+}
+function pushCard() {
+  if (!S.push.checked) { checkPush().then(() => route() === "notifications" && render()); }
+  const head = `<div class="card push-card"><h2>📱 Notifications de NousDeux</h2>`;
+  if (api.demo) return head + `<p class="hint" style="margin-top:0">Dans la vraie appli, un bouton active les notifications <b>directement par NousDeux</b> sur ce téléphone, sans passer par ntfy : elles portent l'icône de l'appli et ouvrent la bonne page quand on les touche.</p><button class="btn" disabled>🔔 Activer sur ce téléphone</button></div>`;
+  if (!PUSH_OK && IS_IOS && !STANDALONE) return head + `<p class="hint" style="margin-top:0">Sur iPhone, les notifications ne fonctionnent que si NousDeux est <b>installée sur l'écran d'accueil</b> :</p>
+      <ol class="steps"><li>Ouvre NousDeux dans <b>Safari</b>.</li><li>Touche <b>Partager ⬆︎</b> → <b>« Sur l'écran d'accueil »</b> → <b>Ajouter</b>.</li><li>Ouvre NousDeux <b>depuis cette icône</b>, puis reviens ici : le bouton d'activation apparaîtra.</li></ol></div>`;
+  if (!PUSH_OK) return head + `<p class="hint" style="margin-top:0">Ce navigateur ne permet pas les notifications. Utilise <b>Chrome</b> sur Android ou <b>Safari</b> sur iPhone, avec l'appli installée sur l'écran d'accueil. En attendant, ntfy (ci-dessous) fait le travail.</p></div>`;
+  if (Notification.permission === "denied") return head + `<div class="status bad">🔕 Les notifications ont été refusées pour NousDeux sur ce téléphone.</div>
+      <p class="hint">Pour les réautoriser : ${IS_IOS ? "<b>Réglages</b> de l'iPhone → <b>Notifications</b> → <b>NousDeux</b> → active <b>« Autoriser les notifications »</b>." : "reste appuyé sur l'icône <b>NousDeux</b> → <b>Infos sur l'appli</b> (ⓘ) → <b>Notifications</b> → active-les."} Puis reviens ici.</p>
+      <button class="btn ghost" id="push-recheck">🔄 Vérifier à nouveau</button></div>`;
+  if (S.push.subscribed) return head + `<div class="status good">✅ Activées sur ce téléphone. Touche une notification pour ouvrir directement la bonne page.</div>
+      <div class="two"><button class="btn ghost" id="push-off">Désactiver</button><button class="btn" id="push-test">Tester</button></div>
+      <p class="hint">Chaque téléphone s'active séparément : ${esc(S.partner?.display_name || "l'autre")} doit aussi le faire sur le sien.</p></div>`;
+  return head + `<p class="hint" style="margin-top:0">Reçois les notifications <b>directement par NousDeux</b> (courses ajoutées, petits mots, rappels…), avec l'icône de l'appli. Plus besoin de ntfy !</p>
+      <button class="btn big" id="push-on" ${S.push.busy ? "disabled" : ""}>${S.push.busy ? "Activation…" : "🔔 Activer sur ce téléphone"}</button>
+      <p class="hint">Le téléphone va demander l'autorisation : réponds <b>« Autoriser »</b>.</p></div>`;
+}
+function bindPushCard(root) {
+  $("#push-on", root)?.addEventListener("click", enablePush);
+  $("#push-off", root)?.addEventListener("click", disablePush);
+  $("#push-test", root)?.addEventListener("click", () => safe(() => api.rpc("test_notification", { p_kind: "test" }), "Notification envoyée 📱"));
+  $("#push-recheck", root)?.addEventListener("click", () => { S.push.checked = false; render(); });
+}
+// Une notification touchée → aller à la bonne page ; appli ouverte → bannière dans l'appli
+navigator.serviceWorker?.addEventListener("message", (e) => {
+  const d = e.data || {};
+  if (d.banner) return showBanner(d.banner);
+  if (d.page && ROUTES[d.page]) location.hash = d.page;
+});
+// À l'ouverture de l'appli : on range les notifications déjà vues et on efface la pastille
+const clearBadge = () => {
+  try { navigator.clearAppBadge?.(); } catch { /* rien */ }
+  try { navigator.serviceWorker?.controller?.postMessage({ clearAll: true }); } catch { /* rien */ }
+};
+document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && clearBadge());
+clearBadge();
+
+/* ---------- v2.1 : bannière de notification dans l'appli ---------- */
+// (la démo en un seul fichier fournit ses images dans window.ND_ASSETS)
+const asset = (p) => (window.ND_ASSETS || {})[p] || p;
+const NOTIF_LOOK = {
+  courses: ["#ffb547", "#ff7a45"], mots: ["#ff8fb1", "#e64980"], taches_confiees: ["#6e9bff", "#3b5bdb"],
+  taches_faites: ["#69db7c", "#2b8a3e"], relances: ["#ffd43b", "#f08c00"], agenda: ["#6e9bff", "#8f5cf6"],
+  rappels: ["#ff8787", "#c92a2a"], envies: ["#ffe066", "#f59f00"], dates: ["#f783ac", "#ae3ec9"],
+  coffre: ["#a9b4c2", "#5c6b7a"], matin: ["#ffd43b", "#ff922b"], rapides: ["#4dabf7", "#1971c2"],
+  planning: ["#63e6be", "#0ca678"], test: ["#ff6b9d", "#7c5cff"],
+};
+const NOTIF_PAGE = { courses: "courses", mots: "mots", taches_confiees: "taches", taches_faites: "taches", relances: "taches",
+  agenda: "agenda", rappels: "agenda", envies: "moments", dates: "moments", coffre: "coffre", planning: "planning" };
+function showBanner({ title, body, kind = "test", page, to }) {
+  if (!NOTIF_LOOK[kind]) kind = "test";
+  const root = $("#banner-root") || document.body.appendChild(Object.assign(document.createElement("div"), { id: "banner-root" }));
+  const [c1, c2] = NOTIF_LOOK[kind];
+  const el = document.createElement("div");
+  el.className = "nbanner";
+  el.style.setProperty("--c1", c1); el.style.setProperty("--c2", c2);
+  el.innerHTML = `<img src="${asset(`icons/notif/${kind}.png`)}" alt="">
+    <div class="nb-txt"><div class="nb-app">NousDeux · maintenant${to ? ` · pour ${esc(to)}` : ""}</div>
+    <b>${esc(title)}</b><span>${esc(body).replace(/\n/g, "<br>")}</span></div>`;
+  const close = () => { el.classList.add("out"); setTimeout(() => el.remove(), 260); };
+  el.onclick = () => { close(); const pg = page || NOTIF_PAGE[kind]; if (pg && ROUTES[pg]) location.hash = pg; };
+  let y0 = null;
+  el.addEventListener("touchstart", (e) => (y0 = e.touches[0].clientY), { passive: true });
+  el.addEventListener("touchmove", (e) => { if (y0 !== null && e.touches[0].clientY - y0 < -25) { y0 = null; close(); } }, { passive: true });
+  root.prepend(el);
+  while (root.children.length > 3) root.lastElementChild.remove();
+  setTimeout(close, 5200);
+}
+
+/* ---------- v2.1 : exemples de chaque notification (aperçu) ---------- */
+function notifSample(kind, qui = S.partner?.display_name || "Camille") {
+  const X = {
+    courses: ["🛒 Lait (2 L)", `Ajouté par ${qui} · Supermarché`],
+    mots: [`💌 Un mot de ${qui}`, "Pizza devant un film ce soir ?"],
+    taches_confiees: ["📝 Appeler le plombier", `${qui} te la confie · pour demain`],
+    taches_faites: ["✅ Sortir les poubelles", `Fait par ${qui}`],
+    relances: ["👋 Réserver le restaurant", `${qui} te le rappelle gentiment`],
+    agenda: ["📅 Dîner chez les parents", `Dim. 6 déc. à 19h30 · ajouté par ${qui}`],
+    rappels: ["⏰ Dentiste", "À 14h00 · Cabinet du centre"],
+    envies: ["💡 Resto japonais", `Une envie de ${qui}`],
+    dates: ["🎁 Anniversaire de mariage", "Dans 7 jours · lun. 14 juin · 5 ans"],
+    coffre: ["📂 Contrôle technique", "Expire dans 30 jours · le 15/01/2027"],
+    matin: [`☀️ Bonjour ${S.me?.display_name || qui}`, "17h30 Rendez-vous banque\n1 tâche · 8 articles à acheter"],
+    rapides: [`🚗 ${qui} est en route`, "J'arrive vers 18h20"],
+    planning: ["🕒 Yoga", `Chaque vendredi, 19h00–20h00 · planning de ${qui}`],
+    test: ["🔔 Notifications activées", "Tout fonctionne sur ce téléphone"],
+  }[kind] || ["🔔 Notifications activées", "Tout fonctionne sur ce téléphone"];
+  return { title: X[0], body: X[1] };
+}
+const NOTIF_LABEL = { courses: "Courses", mots: "Petit mot", taches_confiees: "Tâche confiée", taches_faites: "Tâche faite", relances: "Relance",
+  agenda: "Agenda", rappels: "Rappel", envies: "Envie", dates: "Date", coffre: "Coffre", matin: "Matin", rapides: "En route", planning: "Planning", test: "Essai" };
+function previewHTML(kind, os) {
+  const x = notifSample(kind);
+  const body = esc(x.body).replace(/\n/g, "<br>");
+  if (os === "ios") return `<div class="mock ios"><img class="mi" src="${asset("icons/icon-192.png")}" alt=""><div class="mt">
+      <div class="mh"><b>NousDeux</b><small>maintenant</small></div><b>${esc(x.title)}</b><span>${body}</span></div></div>`;
+  return `<div class="mock android">
+      <div class="mh"><small>NousDeux · maintenant</small></div>
+      <div class="mrow"><div class="mt"><b>${esc(x.title)}</b><span>${body}</span></div><img class="mi" src="${asset(`icons/notif/${kind}.png`)}" alt=""></div></div>`;
+}
+S.notifPreview ||= { kind: "mots", os: IS_IOS ? "ios" : "android" };
+function previewCard() {
+  const P = S.notifPreview;
+  return `<div class="group-title">Aperçu des notifications</div>
+    <div class="card npreview">
+      <div class="seg small" id="np-os"><button data-os="android" class="${P.os === "android" ? "on" : ""}">🤖 Android</button><button data-os="ios" class="${P.os === "ios" ? "on" : ""}">📱 iPhone</button></div>
+      <div class="np-kinds">${Object.keys(NOTIF_LOOK).map((k) => `<button data-k="${k}" class="${k === P.kind ? "on" : ""}" style="--c1:${NOTIF_LOOK[k][0]};--c2:${NOTIF_LOOK[k][1]}"><img src="${asset(`icons/notif/${k}.png`)}" alt="">${NOTIF_LABEL[k]}</button>`).join("")}</div>
+      <div id="np-view">${previewHTML(P.kind, P.os)}</div>
+      <button class="btn" id="np-try">📲 Essayer sur ce téléphone</button>
+    </div>`;
+}
+function bindPreview(root) {
+  const P = S.notifPreview;
+  const repaint = () => { $("#np-view", root).innerHTML = previewHTML(P.kind, P.os);
+    $$("#np-os [data-os]", root).forEach((b) => b.classList.toggle("on", b.dataset.os === P.os));
+    $$(".np-kinds [data-k]", root).forEach((b) => b.classList.toggle("on", b.dataset.k === P.kind)); };
+  $$("#np-os [data-os]", root).forEach((b) => (b.onclick = () => { P.os = b.dataset.os; repaint(); }));
+  $$(".np-kinds [data-k]", root).forEach((b) => (b.onclick = () => { P.kind = b.dataset.k; repaint(); }));
+  $("#np-try", root).onclick = async () => {
+    const x = notifSample(P.kind);
+    if (api.demo) return showBanner({ ...x, kind: P.kind, page: "notifications" });
+    // Notifications autorisées ici : on affiche l'exemple tout de suite, sans passer par internet
+    if (PUSH_OK && Notification.permission === "granted") {
+      try { const reg = await swReady(2500); reg.active?.postMessage({ preview: { title: x.title, body: x.body, kind: P.kind, page: NOTIF_PAGE[P.kind] || "accueil" } }); return toast("📲 Regarde en haut de l'écran"); } catch { /* on passe par le serveur */ }
+    }
+    safe(() => api.rpc("test_notification", { p_kind: P.kind }), "Notification envoyée 📱");
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Section Notifications : je choisis ce que je reçois                 */
+/* ------------------------------------------------------------------ */
+const NOTIF_OTHER = [
+  ["courses", "🛒", "ajoute une course"],
+  ["agenda", "📅", "ajoute un événement à l'agenda"],
+  ["taches_confiees", "📝", "me confie une tâche (ou une tâche pour nous deux)"],
+  ["taches_faites", "✅", "termine une tâche"],
+  ["mots", "💌", "m'écrit un petit mot"],
+  ["envies", "💡", "ajoute une envie (resto, sortie…)"],
+  ["relances", "👋", "m'envoie un petit rappel sur une tâche"],
+  ["rapides", "🚗", "m'envoie un message rapide (« Je rentre »…)"],
+  ["planning", "🕒", "ajoute un créneau à son planning"],
+];
+const NOTIF_MINE = [
+  ["rappels", "⏰", "Rappels de mes événements et tâches à l'heure prévue"],
+  ["dates", "🎂", "Dates importantes (anniversaires, fêtes…)"],
+  ["coffre", "📂", "Échéances du coffre (papiers, contrats, garanties)"],
+];
+const prefOn = (k) => (S.me?.notif_prefs || {})[k] !== false;
+function notifSummary() {
+  const all = [...NOTIF_OTHER, ...NOTIF_MINE].map((x) => x[0]);
+  const off = all.filter((k) => !prefOn(k)).length + (S.me?.morning_digest === false ? 1 : 0);
+  return off ? `${all.length + 1 - off} sur ${all.length + 1} activées` : "Toutes activées";
+}
+async function savePrefs(patch, msg) {
+  const prefs = { ...(S.me.notif_prefs || {}), ...patch };
+  await safe(() => api.updateProfile({ notif_prefs: prefs }), msg);
+  S.me = { ...S.me, notif_prefs: prefs }; S.members = S.members.map((m) => (m.id === S.me.id ? S.me : m));
+  render();
+}
+function viewNotifications() {
+  const me = S.me, other = S.partner?.display_name || "l'autre";
+  const isIOS = IS_IOS;
+  const sw = (id, on, label, sub = "") => `<label class="switch nrow"><span>${label}${sub ? `<br><small class="hint">${sub}</small>` : ""}</span><input type="checkbox" data-pref="${id}" ${on ? "checked" : ""}></label>`;
+  const html = `${back("Notifications", "Ce que tu reçois, sur tous tes appareils")}
+    ${pushCard()}
+    ${previewCard()}
+    <div class="group-title">Quand ${esc(other)}…</div>
+    <div class="card">
+      ${NOTIF_OTHER.map(([k, i, l]) => sw(k, prefOn(k), `${i} …${esc(l)}`)).join("")}
+      <p class="hint">Tu n'es jamais prévenu de ce que <b>tu</b> fais toi-même : seulement de ce que fait ${esc(other)}.</p>
+    </div>
+    <div class="group-title">Mes rappels</div>
+    <div class="card">
+      ${NOTIF_MINE.map(([k, i, l]) => sw(k, prefOn(k), `${i} ${esc(l)}`)).join("")}
+      ${sw("matin", me.morning_digest !== false, "☀️ Résumé du matin", "Ta journée, tes tâches et les courses, vers 7h30")}
+    </div>
+    <div class="group-title">Confort</div>
+    <div class="card">
+      ${sw("quiet", !!me.quiet_night, "🌙 Nuit silencieuse (22h – 7h)", "Les notifications arrivent quand même, mais sans son ni vibration")}
+      <div class="two" style="margin-top:6px"><button class="btn ghost small" id="all-on">Tout activer</button><button class="btn ghost small" id="all-off">Tout couper</button></div>
+    </div>
+    <div class="group-title">ntfy (facultatif)</div>
+    <div class="card">
+      ${sw("ntfy", me.ntfy_enabled !== false, "Recevoir aussi via l'appli ntfy")}
+      ${S.push.subscribed && me.ntfy_enabled !== false ? `<div class="hint">💡 Les notifications de NousDeux sont actives sur ce téléphone : tu peux couper ntfy pour éviter les doublons.</div>` : ""}
+      <details ${S.push.subscribed ? "" : "open"}><summary>Configurer ntfy</summary>
+        <div class="hint">1. Installe l'appli <b>ntfy</b> (${isIOS ? "App Store" : "Play Store"}).<br>2. Appuie sur <b>+</b>, colle ce nom de canal, laisse le serveur <b>ntfy.sh</b>.<br>3. Appuie sur « Tester ».</div>
+        <label class="f">Mon canal personnel (garde-le secret)</label>
+        <div class="mono">${esc(me.ntfy_topic || "")}</div>
+        <div class="two"><button class="btn ghost" id="copy">📋 Copier</button><button class="btn" id="test">Tester</button></div>
+      </details>
+    </div>
+    <p class="hint">Ces choix sont enregistrés sur ton compte : ils s'appliquent à ton téléphone comme à ntfy. ${esc(other)} règle les siens de son côté.</p>`;
+  return {
+    html, mount(root) {
+      bindPushCard(root);
+      bindPreview(root);
+      $$("[data-pref]", root).forEach((el) => (el.onchange = async () => {
+        const k = el.dataset.pref, on = el.checked;
+        if (k === "matin") { await safe(() => api.updateProfile({ morning_digest: on })); S.me = { ...S.me, morning_digest: on }; render(); }
+        else if (k === "quiet") { await safe(() => api.updateProfile({ quiet_night: on }), on ? "🌙 Nuit silencieuse activée" : "Nuit silencieuse coupée"); S.me = { ...S.me, quiet_night: on }; render(); }
+        else if (k === "ntfy") { await safe(() => api.updateProfile({ ntfy_enabled: on }), on ? "ntfy activé" : "ntfy coupé"); S.me = { ...S.me, ntfy_enabled: on }; render(); }
+        else await savePrefs({ [k]: on });
+      }));
+      const setAll = async (on) => {
+        const patch = Object.fromEntries([...NOTIF_OTHER, ...NOTIF_MINE].map(([k]) => [k, on]));
+        await safe(() => api.updateProfile({ morning_digest: on })); S.me = { ...S.me, morning_digest: on };
+        await savePrefs(patch, on ? "🔔 Toutes les notifications sont activées" : "🔕 Toutes les notifications sont coupées");
+      };
+      $("#all-on", root).onclick = () => setAll(true);
+      $("#all-off", root).onclick = () => { if (confirm("Couper toutes les notifications ?")) setAll(false); };
+      $("#copy", root)?.addEventListener("click", () => navigator.clipboard?.writeText(me.ntfy_topic || "").then(() => toast("Copié ✅"), () => toast("Sélectionne le texte pour le copier")));
+      $("#test", root)?.addEventListener("click", () => safe(() => api.rpc("test_notification", { p_kind: "test" }), api.demo ? null : "Notification envoyée — regarde ton téléphone 📱"));
+    },
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Thème : automatique / clair / sombre                                */
+/* ------------------------------------------------------------------ */
+const THEME_KEY = "nousdeux-theme";
+function applyTheme(t = store.get(THEME_KEY, "auto")) {
+  const root = document.documentElement;
+  if (t === "light" || t === "dark") root.setAttribute("data-nd-theme", t); else root.removeAttribute("data-nd-theme");
+  const dark = t === "dark" || (t !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#12131a" : "#4f7cff");
+}
+applyTheme();
+matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", () => applyTheme());
+
+/* ------------------------------------------------------------------ */
+/* Vue : Réglages                                                      */
+/* ------------------------------------------------------------------ */
+function viewSettings() {
+  const me = S.me;
+  const topic = me.ntfy_topic || "";
+  const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const html = `
+    <div class="top"><div class="back-title"><a class="icon-btn" href="#plus" aria-label="Retour">‹</a><h1>Réglages</h1></div></div>
+    ${api.demo ? `<div class="card"><h2>🧪 Mode démo</h2>
+      <div class="hint">Les données sont stockées uniquement sur cet appareil. Change de personne pour voir l'appli « côté » de l'autre.</div>
+      <button class="btn" id="switch">Devenir ${esc(S.partner?.display_name || "l'autre")}</button>
+      <button class="btn ghost" id="reset">Remettre la démo à zéro</button>
+      <div class="switch" style="margin-top:12px"><span>📴 Simuler une coupure de réseau<br><small class="hint">Pour essayer le mode hors ligne</small></span><input type="checkbox" id="simoff" ${api.isSimOffline() ? "checked" : ""}></div></div>` : ""}
+    <div class="card"><h2>🎨 Apparence</h2>
+      <div class="theme-pick">${[["auto", "Automatique"], ["light", "Clair"], ["dark", "Sombre"]].map(([v, l]) => `<button data-theme="${v}" class="${store.get(THEME_KEY, "auto") === v ? "on" : ""}"><span class="mock ${v}"><i></i><i></i></span>${l}</button>`).join("")}</div>
+      <div class="hint">« Automatique » suit le réglage de ton téléphone (clair le jour, sombre le soir si tu l'as activé). Ce choix est propre à chaque téléphone.</div></div>
+    <div class="card"><h2>👤 Mon profil</h2>
+      <label class="f">Prénom affiché</label><input id="name" value="${esc(me.display_name)}">
+      <label class="f">Ma couleur</label>
+      <div class="colors">${COLORS.map((c) => `<button data-color="${c}" class="${c === me.color ? "on" : ""}" style="background:${c}" aria-label="${c}"></button>`).join("")}</div>
+      <button class="btn" id="save-profile">Enregistrer</button></div>
+    <div class="card"><h2>💞 Notre foyer</h2>
+      ${S.members.map((m) => `<div class="row"><span class="dot" style="background:${esc(m.color)}"></span><div class="main"><div class="title">${esc(m.display_name)}${m.id === me.id ? " (moi)" : ""}</div></div></div>`).join("")}
+      ${!S.partner ? `<div class="hint" style="margin-top:8px">Code d'invitation à donner à ton/ta partenaire :</div>` : `<div class="hint" style="margin-top:8px">Code du foyer :</div>`}
+      <div class="code" style="margin-top:6px">${esc(S.household?.invite_code || "")}</div>
+      ${navigator.share && !S.partner ? `<button class="btn ghost" id="share">Partager l'invitation</button>` : ""}</div>
+    <div class="card"><h2>📅 Google Agenda & Calendrier Apple</h2>
+      <div class="hint">Retrouve NousDeux dans l'agenda de ton téléphone, et affiche ton agenda perso dans NousDeux. Tuto pas à pas, Android et iPhone.</div>
+      <a class="btn" href="#agendas">Connecter mes agendas</a></div>
+    <div class="card"><h2>🔔 Notifications</h2>
+      <div class="hint">Choisis ce que tu veux recevoir (courses, petits mots, rappels…), active les notifications sur ce téléphone, nuit silencieuse.</div>
+      <a class="btn" href="#notifications">Gérer mes notifications</a></div>
+    <div class="card"><h2>📲 Installer l'appli</h2>
+      <div class="hint">${isIOS
+        ? "Dans <b>Safari</b> : bouton Partager <b>⬆︎</b> → « Sur l'écran d'accueil »."
+        : "Dans <b>Chrome</b> : menu <b>⋮</b> → « Ajouter à l'écran d'accueil » / « Installer l'application »."}</div>
+      ${deferredInstall ? `<button class="btn" id="install">Installer maintenant</button>` : ""}</div>
+    ${api.demo ? "" : `<button class="btn danger" id="logout">Se déconnecter</button>`}
+    <div class="hint" style="text-align:center;margin-top:20px">NousDeux · version 2.1 · mise à jour automatique</div>`;
+  return {
+    html, mount(root) {
+      $$("[data-theme]", root).forEach((b) => (b.onclick = () => { store.set(THEME_KEY, b.dataset.theme); applyTheme(b.dataset.theme); render(); toast(b.dataset.theme === "light" ? "☀️ Mode clair" : b.dataset.theme === "dark" ? "🌙 Mode sombre" : "🌗 Automatique"); }));
+      let color = me.color;
+      $$("[data-color]", root).forEach((b) => (b.onclick = () => { color = b.dataset.color; $$("[data-color]", root).forEach((x) => x.classList.toggle("on", x === b)); }));
+      $("#save-profile", root).onclick = async () => {
+        const display_name = $("#name", root).value.trim() || me.display_name;
+        await safe(() => api.updateProfile({ display_name, color }), "Profil enregistré");
+        S.me = { ...S.me, display_name, color }; S.members = S.members.map((m) => (m.id === me.id ? S.me : m)); render();
+      };
+      $("#share", root)?.addEventListener("click", () => navigator.share({ title: "NousDeux", text: `Rejoins notre foyer sur NousDeux avec le code ${S.household.invite_code}`, url: location.href.split("#")[0] }).catch(() => {}));
+      $("#install", root)?.addEventListener("click", async () => { deferredInstall.prompt(); deferredInstall = null; });
+      $("#logout", root)?.addEventListener("click", async () => { if (confirm("Se déconnecter ?")) { await api.signOut(); store.del(CACHE); location.hash = ""; boot(); } });
+      $("#switch", root)?.addEventListener("click", async () => { api.switchUser(); await start(); toast(`Tu es maintenant ${S.me.display_name}`); });
+      $("#simoff", root)?.addEventListener("change", (e) => { api.setSimOffline(e.target.checked); toast(e.target.checked ? "📴 Réseau coupé (simulation) : continue à utiliser l'appli !" : "📶 Réseau revenu : envoi des modifications…"); });
+      $("#reset", root)?.addEventListener("click", async () => { if (confirm("Remettre la démo à zéro ?")) { api.reset(); await start(); } });
+    },
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Écrans de connexion et d'accueil d'un nouveau compte                */
+/* ------------------------------------------------------------------ */
+function authScreen(mode = "login", info = "") {
+  $("#app").innerHTML = `<div class="auth">
+    <div class="logo"><img src="${asset("icons/icon-192.png")}" alt="NousDeux" width="88" height="88"></div><h1>Nous<span style="color:#8f5cf6">Deux</span></h1><p class="c">Notre organisation à deux</p>
+    <div class="card">
+      <div class="chips"><button data-m="login" class="${mode === "login" ? "on" : ""}">Se connecter</button><button data-m="signup" class="${mode === "signup" ? "on" : ""}">Créer un compte</button></div>
+      <form id="f">
+        <label class="f">E-mail</label><input type="email" name="email" required autocomplete="email">
+        <label class="f">Mot de passe</label><input type="password" name="pw" required minlength="6" autocomplete="${mode === "login" ? "current-password" : "new-password"}">
+        <button class="btn" type="submit">${mode === "login" ? "Se connecter" : "Créer mon compte"}</button>
+        <div class="err" id="err">${esc(info)}</div>
+      </form>
+    </div></div>`;
+  $$("[data-m]").forEach((b) => (b.onclick = () => authScreen(b.dataset.m)));
+  $("#f").onsubmit = async (e) => {
+    e.preventDefault();
+    const f = e.target, btn = $("button[type=submit]", f);
+    btn.disabled = true; $("#err").textContent = "";
+    try {
+      if (mode === "login") await api.signIn(f.email.value.trim(), f.pw.value);
+      else {
+        const r = await api.signUp(f.email.value.trim(), f.pw.value);
+        if (r === "confirm") { authScreen("login", "📧 Compte créé ! Clique sur le lien reçu par e-mail, puis connecte-toi."); return; }
+      }
+      await boot();
+    } catch (err) {
+      const m = err.message || "";
+      $("#err").textContent = /invalid login/i.test(m) ? "E-mail ou mot de passe incorrect." : /not confirmed/i.test(m) ? "Confirme d'abord ton e-mail (lien reçu par mail)." : /already registered/i.test(m) ? "Ce compte existe déjà : connecte-toi." : m;
+      btn.disabled = false;
+    }
+  };
+}
+
+function onboardingScreen() {
+  let mode = "create", color = COLORS[0];
+  const draw = () => {
+    $("#app").innerHTML = `<div class="auth">
+      <div class="logo">🏡</div><h1>Bienvenue !</h1><p class="c">Dernière étape : votre foyer</p>
+      <div class="card">
+        <div class="chips"><button data-m="create" class="${mode === "create" ? "on" : ""}">Je crée le foyer</button><button data-m="join" class="${mode === "join" ? "on" : ""}">J'ai un code</button></div>
+        <form id="f">
+          <label class="f">Mon prénom</label><input name="name" required placeholder="Ex : Ludovic">
+          <label class="f">Ma couleur</label><div class="colors">${COLORS.map((c) => `<button type="button" data-color="${c}" class="${c === color ? "on" : ""}" style="background:${c}"></button>`).join("")}</div>
+          ${mode === "create"
+            ? `<label class="f">Nom du foyer</label><input name="hh" placeholder="Ex : Chez nous">`
+            : `<label class="f">Code d'invitation (6 caractères)</label><input name="code" required maxlength="6" style="text-transform:uppercase;letter-spacing:.2em" placeholder="ABC123">`}
+          <button class="btn" type="submit">${mode === "create" ? "Créer notre foyer" : "Rejoindre le foyer"}</button>
+          <div class="err" id="err"></div>
+        </form>
+        <button class="link" id="out" style="margin-top:10px">Se déconnecter</button>
+      </div></div>`;
+    $$("[data-m]").forEach((b) => (b.onclick = () => { mode = b.dataset.m; draw(); }));
+    $$("[data-color]").forEach((b) => (b.onclick = () => { color = b.dataset.color; $$("[data-color]").forEach((x) => x.classList.toggle("on", x === b)); }));
+    $("#out").onclick = async () => { await api.signOut(); boot(); };
+    $("#f").onsubmit = async (e) => {
+      e.preventDefault();
+      const f = e.target;
+      try {
+        if (mode === "create") await api.createHousehold(f.hh.value.trim(), f.name.value.trim(), color);
+        else await api.joinHousehold(f.code.value.trim(), f.name.value.trim(), color);
+        await boot();
+      } catch (err) { $("#err").textContent = err.message; }
+    };
+  };
+  draw();
+}
+
+/* ------------------------------------------------------------------ */
+/* Démarrage                                                           */
+/* ------------------------------------------------------------------ */
+let deferredInstall = null;
+window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); deferredInstall = e; });
+
+async function start() {
+  S.cal.loaded = false; S.cal.link = null;
+  S.me = await api.profile();
+  S.household = await api.household();
+  await loadAll();
+  api.subscribe();
+  api.registerProject?.();
+  render();
+  checkPush().then(() => route() === "accueil" && render());
+}
+
+async function boot() {
+  try {
+    if (!api) {
+      api = withOffline(DEMO ? makeDemoBackend() : await makeSupabaseBackend());
+      listeners.add(scheduleReload);
+      window.addEventListener("hashchange", () => { closeSheet(); if (S.me && S.household) render(); });
+      if (!api.demo) api.sb.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_OUT") authScreen(); });
+    }
+    const session = await api.session();
+    if (!session) return authScreen();
+    const prof = await api.profile();
+    if (!prof || !prof.household_id) return onboardingScreen();
+    await start();
+  } catch (e) {
+    console.error(e);
+    const cache = store.get(CACHE, null);
+    if (cache && api && !api.demo && cache.me) {
+      Object.assign(S, cache); render(); toast("📴 Hors ligne : affichage des dernières données");
+    } else {
+      $("#app").innerHTML = `<div class="auth"><div class="logo">😕</div><h1>Oups</h1><div class="card"><p>${esc(navigator.onLine ? e.message : "Pas de connexion internet.")}</p><button class="btn" onclick="location.reload()">Réessayer</button></div></div>`;
+    }
+  }
+}
+
+// Rafraîchir quand on revient sur l'appli (au cas où le temps réel a décroché)
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && S.household) scheduleReload("all"); });
+// Re-dessiner à minuit et chaque minute (tâches "en retard", heure du jour)
+setInterval(() => { if (S.household && !$("#sheet-root").children.length && document.activeElement?.tagName !== "INPUT") render(); }, 60000);
+
+if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
+window.NousDeux = { S, get api() { return api; } }; // pratique pour déboguer
+/* ------------------------------------------------------------------ */
+/* Mise à jour automatique sur les deux téléphones                     */
+/* ------------------------------------------------------------------ */
+// Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
+// détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
+// et se recharge tout seul, au bon moment.
+const APP_VERSION = "2.1.0";
+let updateReady = false;
+async function checkUpdate() {
+  if (DEMO || !location.protocol.startsWith("http")) return;
+  try {
+    const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" });
+    if (!r.ok) return;
+    const { version } = await r.json();
+    if (version && version !== APP_VERSION) { updateReady = version; applyUpdate(); }
+  } catch { /* pas de réseau : on réessaiera */ }
+}
+function applyUpdate() {
+  if (!updateReady) return;
+  // jamais pendant qu'on écrit ou qu'une fenêtre est ouverte
+  const busy = $("#sheet-root")?.children.length || ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName);
+  if (busy || document.visibilityState !== "visible") return;
+  const tried = sessionStorage.getItem("nd-update-tried");
+  if (tried === updateReady) return; // une seule tentative par version
+  sessionStorage.setItem("nd-update-tried", updateReady);
+  toast("✨ NousDeux se met à jour…", "", 1500);
+  setTimeout(async () => {
+    try { const reg = await navigator.serviceWorker?.getRegistration(); await reg?.update(); } catch { /* rien */ }
+    location.reload();
+  }, 1200);
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { applyUpdate(); checkUpdate(); } });
+document.addEventListener("focusout", () => setTimeout(applyUpdate, 300));
+setInterval(checkUpdate, 30 * 60 * 1000);
+setTimeout(checkUpdate, 3000);
+
+boot();
+})();

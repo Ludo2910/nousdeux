@@ -1,0 +1,1263 @@
+-- =====================================================================
+--  NousDeux — schéma de la base de données (Supabase)
+--  À coller en entier dans : Supabase > SQL Editor > New query > Run
+--  Le script peut être relancé sans risque (il ne supprime aucune donnée).
+-- =====================================================================
+
+-- ---------------------------------------------------------------------
+-- 0. Extensions : planificateur (pg_cron) + requêtes HTTP (pg_net)
+-- ---------------------------------------------------------------------
+create extension if not exists pg_cron with schema pg_catalog;
+create extension if not exists pg_net  with schema extensions;
+grant usage on schema cron to postgres;
+
+-- ---------------------------------------------------------------------
+-- 1. Tables
+-- ---------------------------------------------------------------------
+
+-- Le "foyer" : vous deux
+create table if not exists public.households (
+  id           uuid primary key default gen_random_uuid(),
+  name         text not null default 'Notre foyer',
+  invite_code  text not null unique default upper(substr(md5(random()::text), 1, 6)),
+  created_at   timestamptz not null default now()
+);
+
+-- Un profil par personne (lié au compte de connexion)
+create table if not exists public.profiles (
+  id            uuid primary key references auth.users(id) on delete cascade,
+  household_id  uuid references public.households(id) on delete set null,
+  display_name  text not null default 'Moi',
+  color         text not null default '#4f7cff',
+  ntfy_topic    text,
+  morning_digest boolean not null default true,
+  created_at    timestamptz not null default now()
+);
+
+-- Agenda
+create table if not exists public.events (
+  id             uuid primary key default gen_random_uuid(),
+  household_id   uuid not null references public.households(id) on delete cascade,
+  title          text not null,
+  start_at       timestamptz not null,
+  end_at         timestamptz,
+  all_day        boolean not null default false,
+  owner_id       uuid references public.profiles(id) on delete set null, -- null = nous deux
+  location       text,
+  notes          text,
+  remind_minutes integer,             -- null = pas de rappel
+  reminded       boolean not null default false,
+  created_by     uuid default auth.uid(),
+  created_at     timestamptz not null default now()
+);
+
+-- Tâches
+create table if not exists public.tasks (
+  id            uuid primary key default gen_random_uuid(),
+  household_id  uuid not null references public.households(id) on delete cascade,
+  title         text not null,
+  notes         text,
+  assignee_id   uuid references public.profiles(id) on delete set null, -- null = nous deux
+  due_at        timestamptz,
+  priority      smallint not null default 1,          -- 0 basse, 1 normale, 2 haute
+  recurrence    text not null default 'none',         -- none | daily | weekly | monthly
+  done          boolean not null default false,
+  done_at       timestamptz,
+  done_by       uuid,
+  remind_sent   boolean not null default false,
+  created_by    uuid default auth.uid(),
+  created_at    timestamptz not null default now()
+);
+
+-- Listes de courses
+create table if not exists public.shopping_lists (
+  id            uuid primary key default gen_random_uuid(),
+  household_id  uuid not null references public.households(id) on delete cascade,
+  name          text not null,
+  icon          text not null default '🛒',
+  position      integer not null default 0,
+  created_at    timestamptz not null default now()
+);
+
+create table if not exists public.shopping_items (
+  id            uuid primary key default gen_random_uuid(),
+  household_id  uuid not null references public.households(id) on delete cascade,
+  list_id       uuid not null references public.shopping_lists(id) on delete cascade,
+  name          text not null,
+  qty           text,
+  category      text not null default 'Autre',
+  checked       boolean not null default false,
+  created_by    uuid default auth.uid(),
+  created_at    timestamptz not null default now()
+);
+
+create index if not exists events_household_start on public.events(household_id, start_at);
+create index if not exists tasks_household_due    on public.tasks(household_id, due_at);
+create index if not exists items_list             on public.shopping_items(list_id);
+
+-- ---------------------------------------------------------------------
+-- 2. Fonction utilitaire : "quel est mon foyer ?"
+-- ---------------------------------------------------------------------
+create or replace function public.my_household()
+returns uuid language sql stable security definer set search_path = public as $$
+  select household_id from public.profiles where id = auth.uid()
+$$;
+
+-- ---------------------------------------------------------------------
+-- 3. Sécurité : chacun ne voit QUE les données de son foyer (RLS)
+-- ---------------------------------------------------------------------
+alter table public.households     enable row level security;
+alter table public.profiles       enable row level security;
+alter table public.events         enable row level security;
+alter table public.tasks          enable row level security;
+alter table public.shopping_lists enable row level security;
+alter table public.shopping_items enable row level security;
+
+drop policy if exists "foyer: lecture" on public.households;
+create policy "foyer: lecture" on public.households
+  for select using (id = public.my_household());
+drop policy if exists "foyer: modif" on public.households;
+create policy "foyer: modif" on public.households
+  for update using (id = public.my_household());
+
+drop policy if exists "profils: lecture" on public.profiles;
+create policy "profils: lecture" on public.profiles
+  for select using (id = auth.uid() or household_id = public.my_household());
+drop policy if exists "profils: creation" on public.profiles;
+create policy "profils: creation" on public.profiles
+  for insert with check (id = auth.uid());
+drop policy if exists "profils: modif" on public.profiles;
+create policy "profils: modif" on public.profiles
+  for update using (id = auth.uid());
+
+do $$
+declare t text;
+begin
+  foreach t in array array['events','tasks','shopping_lists','shopping_items'] loop
+    execute format('drop policy if exists "foyer: tout" on public.%I', t);
+    execute format(
+      'create policy "foyer: tout" on public.%I for all
+         using (household_id = public.my_household())
+         with check (household_id = public.my_household())', t);
+  end loop;
+end $$;
+
+-- Depuis 2026, Supabase n'expose plus automatiquement les nouvelles tables :
+-- on donne explicitement l'accès aux utilisateurs connectés.
+grant usage on schema public to authenticated;
+grant select, update on public.households to authenticated;
+grant select, insert, update on public.profiles to authenticated;
+grant select, insert, update, delete on public.events, public.tasks,
+  public.shopping_lists, public.shopping_items to authenticated;
+
+-- ---------------------------------------------------------------------
+-- 4. Créer / rejoindre un foyer
+-- ---------------------------------------------------------------------
+create or replace function public.create_household(p_name text, p_display_name text, p_color text)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare hid uuid;
+begin
+  insert into households(name) values (coalesce(nullif(p_name,''), 'Notre foyer')) returning id into hid;
+  insert into profiles(id, household_id, display_name, color, ntfy_topic)
+  values (auth.uid(), hid, p_display_name, p_color, 'nousdeux-' || replace(gen_random_uuid()::text, '-', ''))
+  on conflict (id) do update set household_id = hid, display_name = excluded.display_name, color = excluded.color;
+  insert into shopping_lists(household_id, name, icon, position) values
+    (hid, 'Supermarché', '🛒', 0), (hid, 'Bricolage', '🔧', 1), (hid, 'Pharmacie', '💊', 2);
+  return hid;
+end $$;
+
+create or replace function public.join_household(p_code text, p_display_name text, p_color text)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare hid uuid; nb int;
+begin
+  select id into hid from households where invite_code = upper(trim(p_code));
+  if hid is null then raise exception 'Code d''invitation inconnu'; end if;
+  select count(*) into nb from profiles where household_id = hid and id <> auth.uid();
+  if nb >= 2 then raise exception 'Ce foyer est déjà complet'; end if;
+  insert into profiles(id, household_id, display_name, color, ntfy_topic)
+  values (auth.uid(), hid, p_display_name, p_color, 'nousdeux-' || replace(gen_random_uuid()::text, '-', ''))
+  on conflict (id) do update set household_id = hid, display_name = excluded.display_name, color = excluded.color;
+  return hid;
+end $$;
+
+grant execute on function public.create_household(text,text,text) to authenticated;
+grant execute on function public.join_household(text,text,text)   to authenticated;
+
+-- ---------------------------------------------------------------------
+-- 5. Notifications ntfy (envoyées par la base elle-même)
+-- ---------------------------------------------------------------------
+create or replace function public.nd_notify(p_profile uuid, p_title text, p_message text,
+                                            p_tags text[] default '{}', p_priority int default 3)
+returns void language plpgsql security definer set search_path = public, extensions as $$
+declare topic text;
+begin
+  select ntfy_topic into topic from profiles where id = p_profile;
+  if topic is null or topic = '' then return; end if;
+  perform net.http_post(
+    url     := 'https://ntfy.sh',
+    body    := jsonb_build_object('topic', topic, 'title', p_title, 'message', p_message,
+                                  'tags', to_jsonb(p_tags), 'priority', p_priority),
+    headers := '{"Content-Type": "application/json"}'::jsonb
+  );
+end $$;
+
+-- Prévenir "l'autre" (tous les membres du foyer sauf l'auteur)
+create or replace function public.nd_notify_others(p_household uuid, p_author uuid, p_title text,
+                                                   p_message text, p_tags text[] default '{}', p_priority int default 3)
+returns void language plpgsql security definer set search_path = public as $$
+declare r record;
+begin
+  for r in select id from profiles where household_id = p_household and id is distinct from p_author loop
+    perform nd_notify(r.id, p_title, p_message, p_tags, p_priority);
+  end loop;
+end $$;
+
+create or replace function public.nd_name(p uuid)
+returns text language sql stable security definer set search_path = public as $$
+  select coalesce((select display_name from profiles where id = p), 'Quelqu''un')
+$$;
+
+-- Déclencheur : nouvel article de courses
+create or replace function public.trg_item_added() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare lname text;
+begin
+  if current_setting('nousdeux.silent', true) = 'on' then return new; end if;
+  select name into lname from shopping_lists where id = new.list_id;
+  perform nd_notify_others(new.household_id, new.created_by,
+    '🛒 ' || lname,
+    nd_name(new.created_by) || ' a ajouté : ' || new.name || coalesce(' (' || new.qty || ')', ''),
+    array['shopping_cart'], 2);
+  return new;
+end $$;
+drop trigger if exists item_added on public.shopping_items;
+create trigger item_added after insert on public.shopping_items
+  for each row execute function public.trg_item_added();
+
+-- Déclencheur : nouvelle tâche / tâche terminée
+create or replace function public.trg_task_changed() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare who uuid;
+begin
+  if current_setting('nousdeux.silent', true) = 'on' then return new; end if;
+  if tg_op = 'INSERT' then
+    if new.assignee_id is null then
+      perform nd_notify_others(new.household_id, new.created_by, '📝 Nouvelle tâche pour nous deux',
+        nd_name(new.created_by) || ' : ' || new.title, array['memo'], 3);
+    elsif new.assignee_id is distinct from new.created_by then
+      perform nd_notify(new.assignee_id, '📝 Nouvelle tâche pour toi',
+        nd_name(new.created_by) || ' : ' || new.title, array['memo'], 3);
+    end if;
+  elsif tg_op = 'UPDATE' and new.done and not old.done then
+    who := coalesce(new.done_by, auth.uid());
+    perform nd_notify_others(new.household_id, who, '✅ Tâche terminée',
+      nd_name(who) || ' a terminé : ' || new.title, array['white_check_mark'], 2);
+  elsif tg_op = 'UPDATE' and not new.done and new.recurrence <> 'none'
+        and new.done_at is distinct from old.done_at and new.done_at is not null then
+    -- tâche récurrente faite : elle repart automatiquement à la prochaine date
+    who := coalesce(new.done_by, auth.uid());
+    perform nd_notify_others(new.household_id, who, '✅ Tâche faite',
+      nd_name(who) || ' a fait : ' || new.title || ' (prochaine fois le ' ||
+      to_char(new.due_at at time zone 'Europe/Paris', 'DD/MM') || ')', array['repeat'], 2);
+  end if;
+  return new;
+end $$;
+drop trigger if exists task_changed on public.tasks;
+create trigger task_changed after insert or update on public.tasks
+  for each row execute function public.trg_task_changed();
+
+-- Déclencheur : nouvel événement dans l'agenda
+create or replace function public.trg_event_added() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if current_setting('nousdeux.silent', true) = 'on' then return new; end if;
+  perform nd_notify_others(new.household_id, new.created_by, '📅 Nouvel événement',
+    nd_name(new.created_by) || ' a ajouté : ' || new.title || ' — ' ||
+    to_char(new.start_at at time zone 'Europe/Paris',
+            case when new.all_day then 'DD/MM' else 'DD/MM à HH24:MI' end),
+    array['calendar'], 3);
+  return new;
+end $$;
+drop trigger if exists event_added on public.events;
+create trigger event_added after insert on public.events
+  for each row execute function public.trg_event_added();
+
+-- "Petit rappel" : relancer gentiment l'autre sur une tâche
+create or replace function public.nudge_task(p_task uuid)
+returns void language plpgsql security definer set search_path = public as $$
+declare t record;
+begin
+  select * into t from tasks where id = p_task and household_id = my_household();
+  if t is null then raise exception 'Tâche introuvable'; end if;
+  if t.assignee_id is null then
+    perform nd_notify_others(t.household_id, auth.uid(), '👋 Petit rappel',
+      nd_name(auth.uid()) || ' te rappelle : ' || t.title, array['wave'], 4);
+  else
+    perform nd_notify(t.assignee_id, '👋 Petit rappel',
+      nd_name(auth.uid()) || ' te rappelle : ' || t.title, array['wave'], 4);
+  end if;
+end $$;
+grant execute on function public.nudge_task(uuid) to authenticated;
+
+-- Notification de test depuis les réglages
+create or replace function public.test_notification()
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  perform nd_notify(auth.uid(), '🎉 NousDeux', 'Les notifications fonctionnent !', array['tada'], 3);
+end $$;
+grant execute on function public.test_notification() to authenticated;
+
+-- ---------------------------------------------------------------------
+-- 6. Rappels automatiques (toutes les minutes) + résumé du matin
+-- ---------------------------------------------------------------------
+create or replace function public.nd_send_reminders()
+returns void language plpgsql security definer set search_path = public as $$
+declare e record; t record; p record;
+begin
+  -- Rappels d'événements
+  for e in
+    select * from events
+    where remind_minutes is not null and not reminded
+      and start_at - make_interval(mins => remind_minutes) <= now()
+      and start_at > now() - interval '2 hours'
+  loop
+    if e.owner_id is null then
+      for p in select id from profiles where household_id = e.household_id loop
+        perform nd_notify(p.id, '⏰ ' || e.title,
+          'À ' || to_char(e.start_at at time zone 'Europe/Paris', 'HH24:MI') || coalesce(' — ' || e.location, ''),
+          array['alarm_clock'], 4);
+      end loop;
+    else
+      perform nd_notify(e.owner_id, '⏰ ' || e.title,
+        'À ' || to_char(e.start_at at time zone 'Europe/Paris', 'HH24:MI') || coalesce(' — ' || e.location, ''),
+        array['alarm_clock'], 4);
+    end if;
+    update events set reminded = true where id = e.id;
+  end loop;
+
+  -- Tâches arrivées à échéance (seulement celles avec une heure précise)
+  for t in
+    select * from tasks
+    where not done and not remind_sent and due_at is not null and due_at <= now()
+      and due_at > now() - interval '1 day'
+      and to_char(due_at at time zone 'Europe/Paris', 'HH24:MI') <> '23:59'
+  loop
+    if t.assignee_id is null then
+      for p in select id from profiles where household_id = t.household_id loop
+        perform nd_notify(p.id, '⏰ À faire maintenant', t.title, array['hourglass'], 4);
+      end loop;
+    else
+      perform nd_notify(t.assignee_id, '⏰ À faire maintenant', t.title, array['hourglass'], 4);
+    end if;
+    update tasks set remind_sent = true where id = t.id;
+  end loop;
+end $$;
+
+create or replace function public.nd_morning_digest()
+returns void language plpgsql security definer set search_path = public as $$
+declare p record; ev text; tk text; nb int; msg text;
+begin
+  for p in select * from profiles where morning_digest and household_id is not null loop
+    select string_agg(
+             case when all_day then '• ' || title
+                  else '• ' || to_char(start_at at time zone 'Europe/Paris', 'HH24:MI') || ' ' || title end,
+             E'\n' order by start_at)
+      into ev
+      from events
+     where household_id = p.household_id
+       and (owner_id is null or owner_id = p.id)
+       and (start_at at time zone 'Europe/Paris')::date = (now() at time zone 'Europe/Paris')::date;
+
+    select string_agg('• ' || title, E'\n' order by due_at)
+      into tk
+      from tasks
+     where household_id = p.household_id and not done
+       and (assignee_id is null or assignee_id = p.id)
+       and due_at is not null
+       and (due_at at time zone 'Europe/Paris')::date <= (now() at time zone 'Europe/Paris')::date;
+
+    select count(*) into nb from shopping_items where household_id = p.household_id and not checked;
+
+    msg := '📅 Aujourd''hui :' || E'\n' || coalesce(ev, 'Rien de prévu') || E'\n\n' ||
+           '📝 À faire :' || E'\n' || coalesce(tk, 'Rien d''urgent') || E'\n\n' ||
+           '🛒 ' || nb || ' article(s) dans les courses';
+    perform nd_notify(p.id, '☀️ Bonjour ' || p.display_name || ' !', msg, array['sunny'], 3);
+  end loop;
+end $$;
+
+-- Planification (heures en UTC : 6h30 UTC = 7h30 en hiver / 8h30 en été en France)
+select cron.schedule('nousdeux-rappels', '* * * * *',  $$select public.nd_send_reminders()$$);
+select cron.schedule('nousdeux-matin',   '30 6 * * *', $$select public.nd_morning_digest()$$);
+
+-- ---------------------------------------------------------------------
+-- 7. Temps réel : diffuser les changements aux deux téléphones
+-- ---------------------------------------------------------------------
+do $$
+declare t text;
+begin
+  foreach t in array array['events','tasks','shopping_lists','shopping_items','profiles'] loop
+    if not exists (select 1 from pg_publication_tables
+                   where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t) then
+      execute format('alter publication supabase_realtime add table public.%I', t);
+    end if;
+  end loop;
+end $$;
+
+-- =====================================================================
+-- 8. AGENDAS : Google Agenda / Calendrier Apple  (version 1.1)
+-- =====================================================================
+
+-- Lien secret de chacun (visible uniquement par son propriétaire)
+create table if not exists public.calendar_links (
+  profile_id    uuid primary key references public.profiles(id) on delete cascade,
+  household_id  uuid not null references public.households(id) on delete cascade,
+  feed_token    text not null unique default replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', ''),
+  ics_url       text,                       -- lien iCal de l'agenda perso (Google / iCloud)
+  busy_only     boolean not null default false, -- l'autre ne voit que "Occupé"
+  synced_at     timestamptz,
+  sync_error    text,
+  event_count   integer
+);
+
+-- Événements importés depuis Google / iCloud (lecture seule dans NousDeux)
+create table if not exists public.external_events (
+  id            uuid primary key default gen_random_uuid(),
+  household_id  uuid not null references public.households(id) on delete cascade,
+  profile_id    uuid not null references public.profiles(id) on delete cascade,
+  uid           text not null,
+  title         text not null,
+  start_at      timestamptz not null,
+  end_at        timestamptz,
+  all_day       boolean not null default false,
+  location      text
+);
+create index if not exists ext_household_start on public.external_events(household_id, start_at);
+
+-- Réglages techniques (adresse du projet, pour la synchro automatique)
+create table if not exists public.app_config (
+  key   text primary key,
+  value text not null
+);
+
+alter table public.calendar_links  enable row level security;
+alter table public.external_events enable row level security;
+alter table public.app_config      enable row level security;
+
+drop policy if exists "liens: les miens" on public.calendar_links;
+create policy "liens: les miens" on public.calendar_links
+  for all using (profile_id = auth.uid())
+  with check (profile_id = auth.uid() and household_id = public.my_household());
+
+drop policy if exists "externes: lecture foyer" on public.external_events;
+create policy "externes: lecture foyer" on public.external_events
+  for select using (household_id = public.my_household());
+
+grant select, insert, update on public.calendar_links to authenticated;
+drop policy if exists "externes: supprimer les miens" on public.external_events;
+create policy "externes: supprimer les miens" on public.external_events
+  for delete using (profile_id = auth.uid());
+grant select, delete on public.external_events to authenticated;
+grant select, insert, update, delete on public.calendar_links, public.external_events, public.app_config to service_role;
+grant select on public.events, public.tasks, public.profiles to service_role;
+
+-- Créer automatiquement la ligne "liens" de chacun
+create or replace function public.my_calendar_link()
+returns public.calendar_links language plpgsql security definer set search_path = public as $$
+declare r calendar_links;
+begin
+  select * into r from calendar_links where profile_id = auth.uid();
+  if r is null then
+    insert into calendar_links(profile_id, household_id) values (auth.uid(), my_household()) returning * into r;
+  end if;
+  return r;
+end $$;
+grant execute on function public.my_calendar_link() to authenticated;
+
+-- L'appli enregistre l'adresse du projet (une seule fois) pour la synchro automatique
+create or replace function public.nd_register_project(p_url text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if p_url !~ '^https://[a-z0-9]+\.supabase\.co$' then return; end if;
+  insert into app_config(key, value) values ('project_url', p_url) on conflict (key) do nothing;
+end $$;
+grant execute on function public.nd_register_project(text) to authenticated;
+
+-- Toutes les 15 min : relire les agendas Google / iCloud
+create or replace function public.nd_sync_calendars()
+returns void language plpgsql security definer set search_path = public, extensions as $$
+declare u text;
+begin
+  select value into u from app_config where key = 'project_url';
+  if u is null or not exists (select 1 from calendar_links where ics_url is not null) then return; end if;
+  perform net.http_get(url := u || '/functions/v1/nousdeux-agenda?sync=all', timeout_milliseconds := 30000);
+end $$;
+select cron.schedule('nousdeux-agendas', '*/15 * * * *', $$select public.nd_sync_calendars()$$);
+
+do $$
+begin
+  if not exists (select 1 from pg_publication_tables
+                 where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'external_events') then
+    alter publication supabase_realtime add table public.external_events;
+  end if;
+end $$;
+
+-- =====================================================================
+-- 9. VERSION 1.2 : coffre, rappels maison, moments à deux, petits mots
+-- =====================================================================
+
+-- Tâches : catégorie (ex. "maison") + répétition tous les N jours/semaines/mois/ans
+alter table public.tasks add column if not exists category text;
+alter table public.tasks add column if not exists rec_interval integer not null default 1;
+
+-- Coffre à infos
+create table if not exists public.vault_items (
+  id            uuid primary key default gen_random_uuid(),
+  household_id  uuid not null references public.households(id) on delete cascade,
+  category      text not null default 'autre',   -- wifi | contact | contrat | document | garantie | autre
+  title         text not null,
+  content       text,
+  expires_on    date,
+  remind_days   integer not null default 30,
+  created_by    uuid default auth.uid(),
+  created_at    timestamptz not null default now()
+);
+
+-- Envies (restos, sorties, week-ends...) et idées cadeaux secrètes
+create table if not exists public.wishes (
+  id            uuid primary key default gen_random_uuid(),
+  household_id  uuid not null references public.households(id) on delete cascade,
+  kind          text not null default 'sortie',  -- resto | sortie | weekend | film | cadeau | autre
+  title         text not null,
+  notes         text,
+  link          text,
+  done          boolean not null default false,
+  private_to    uuid,                            -- rempli = visible seulement par son auteur (idée cadeau)
+  created_by    uuid default auth.uid(),
+  created_at    timestamptz not null default now()
+);
+
+-- Dates importantes (anniversaires, fêtes...) : rappel X jours avant
+create table if not exists public.special_dates (
+  id            uuid primary key default gen_random_uuid(),
+  household_id  uuid not null references public.households(id) on delete cascade,
+  kind          text not null default 'anniv',   -- anniv | mariage | fete | autre
+  title         text not null,
+  month         smallint not null check (month between 1 and 12),
+  day           smallint not null check (day between 1 and 31),
+  year          integer,                         -- année de naissance / mariage (pour l'âge)
+  remind_days   integer not null default 7,
+  only_me       boolean not null default false,  -- rappel seulement pour l'auteur (surprise !)
+  created_by    uuid default auth.uid(),
+  created_at    timestamptz not null default now()
+);
+alter table public.special_dates add column if not exists only_me boolean not null default false;
+
+-- Petits mots
+create table if not exists public.love_notes (
+  id            uuid primary key default gen_random_uuid(),
+  household_id  uuid not null references public.households(id) on delete cascade,
+  from_id       uuid default auth.uid(),
+  body          text not null,
+  color         text not null default '#ffe58f',
+  read_at       timestamptz,
+  created_at    timestamptz not null default now()
+);
+
+alter table public.vault_items   enable row level security;
+alter table public.wishes        enable row level security;
+alter table public.special_dates enable row level security;
+alter table public.love_notes    enable row level security;
+
+do $$
+declare t text;
+begin
+  foreach t in array array['vault_items','special_dates','love_notes'] loop
+    execute format('drop policy if exists "foyer: tout" on public.%I', t);
+    execute format(
+      'create policy "foyer: tout" on public.%I for all
+         using (household_id = public.my_household())
+         with check (household_id = public.my_household())', t);
+  end loop;
+end $$;
+
+drop policy if exists "envies: foyer (sauf cadeaux secrets)" on public.wishes;
+create policy "envies: foyer (sauf cadeaux secrets)" on public.wishes
+  for all using (household_id = public.my_household() and (private_to is null or private_to = auth.uid()))
+  with check (household_id = public.my_household() and (private_to is null or private_to = auth.uid()));
+
+grant select, insert, update, delete on public.vault_items, public.wishes, public.special_dates, public.love_notes to authenticated;
+
+-- Petit mot → notification à l'autre
+create or replace function public.trg_note_added() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if current_setting('nousdeux.silent', true) = 'on' then return new; end if;
+  perform nd_notify_others(new.household_id, new.from_id, '💌 Petit mot de ' || nd_name(new.from_id),
+    left(new.body, 200), array['love_letter'], 4);
+  return new;
+end $$;
+drop trigger if exists note_added on public.love_notes;
+create trigger note_added after insert on public.love_notes
+  for each row execute function public.trg_note_added();
+
+-- Nouvelle envie partagée → l'autre est prévenu (pas pour les cadeaux secrets)
+create or replace function public.trg_wish_added() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if current_setting('nousdeux.silent', true) = 'on' then return new; end if;
+  if new.private_to is null then
+    perform nd_notify_others(new.household_id, new.created_by, '💡 Nouvelle envie',
+      nd_name(new.created_by) || ' a ajouté : ' || new.title, array['bulb'], 2);
+  end if;
+  return new;
+end $$;
+drop trigger if exists wish_added on public.wishes;
+create trigger wish_added after insert on public.wishes
+  for each row execute function public.trg_wish_added();
+
+-- Prochaine occurrence d'une date annuelle (29 février → 28 février les autres années)
+create or replace function public.nd_next_occurrence(p_month int, p_day int, p_from date)
+returns date language plpgsql immutable as $$
+declare y int := extract(year from p_from); d date;
+begin
+  for i in 0..1 loop
+    begin
+      d := make_date(y + i, p_month, p_day);
+    exception when others then
+      d := make_date(y + i, p_month, 28);
+    end;
+    if d >= p_from then return d; end if;
+  end loop;
+  return d;
+end $$;
+
+-- Alertes du jour : dates importantes + échéances du coffre
+create or replace function public.nd_daily_alerts()
+returns void language plpgsql security definer set search_path = public as $$
+declare r record; p record; today date := (now() at time zone 'Europe/Paris')::date; nxt date; n int; lbl text;
+begin
+  for r in select * from special_dates loop
+    nxt := nd_next_occurrence(r.month, r.day, today);
+    n := nxt - today;
+    if n = r.remind_days or n = 0 or (n = 1 and r.remind_days > 1) then
+      lbl := r.title || case when r.year is not null and r.kind in ('anniv','mariage')
+                             then ' (' || (extract(year from nxt)::int - r.year) || ' ans)' else '' end;
+      for p in select id from profiles where household_id = r.household_id and (not r.only_me or id = r.created_by) loop
+        perform nd_notify(p.id,
+          case when n = 0 then '🎉 C''est aujourd''hui !' when n = 1 then '⏰ C''est demain !' else '🎁 Dans ' || n || ' jours' end,
+          lbl || case when n > 0 then ' — le ' || to_char(nxt, 'DD/MM') else '' end,
+          array['gift'], case when n = 0 then 4 else 3 end);
+      end loop;
+    end if;
+  end loop;
+
+  for r in select * from vault_items where expires_on is not null loop
+    n := r.expires_on - today;
+    if n = r.remind_days or n = 7 or n = 0 then
+      perform nd_notify_others(r.household_id, null,
+        case when n = 0 then '⚠️ Expire aujourd''hui' else '📂 Échéance dans ' || n || ' jours' end,
+        r.title || ' — ' || to_char(r.expires_on, 'DD/MM/YYYY'), array['file_folder'], 3);
+    end if;
+  end loop;
+end $$;
+select cron.schedule('nousdeux-alertes', '0 7 * * *', $$select public.nd_daily_alerts()$$);
+
+do $$
+declare t text;
+begin
+  foreach t in array array['vault_items','wishes','special_dates','love_notes'] loop
+    if not exists (select 1 from pg_publication_tables
+                   where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t) then
+      execute format('alter publication supabase_realtime add table public.%I', t);
+    end if;
+  end loop;
+end $$;
+
+-- =====================================================================
+-- 10. VERSION 1.3 : listes modèles réutilisables
+-- =====================================================================
+create table if not exists public.checklists (
+  id            uuid primary key default gen_random_uuid(),
+  household_id  uuid not null references public.households(id) on delete cascade,
+  name          text not null,
+  icon          text not null default '📋',
+  position      integer not null default 0,
+  created_at    timestamptz not null default now()
+);
+create table if not exists public.checklist_items (
+  id            uuid primary key default gen_random_uuid(),
+  household_id  uuid not null references public.households(id) on delete cascade,
+  checklist_id  uuid not null references public.checklists(id) on delete cascade,
+  text          text not null,
+  checked       boolean not null default false,
+  position      integer not null default 0,
+  created_at    timestamptz not null default now()
+);
+create index if not exists checklist_items_list on public.checklist_items(checklist_id);
+
+alter table public.checklists      enable row level security;
+alter table public.checklist_items enable row level security;
+do $$
+declare t text;
+begin
+  foreach t in array array['checklists','checklist_items'] loop
+    execute format('drop policy if exists "foyer: tout" on public.%I', t);
+    execute format(
+      'create policy "foyer: tout" on public.%I for all
+         using (household_id = public.my_household())
+         with check (household_id = public.my_household())', t);
+    if not exists (select 1 from pg_publication_tables
+                   where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t) then
+      execute format('alter publication supabase_realtime add table public.%I', t);
+    end if;
+  end loop;
+end $$;
+grant select, insert, update, delete on public.checklists, public.checklist_items to authenticated;
+
+-- Restauration d'une sauvegarde (sans envoyer de notifications)
+create or replace function public.nd_restore(p_table text, p_rows jsonb)
+returns integer language plpgsql security definer set search_path = public as $$
+declare hid uuid := my_household(); cols text; n integer := 0; r jsonb; k integer;
+begin
+  if hid is null then raise exception 'Aucun foyer'; end if;
+  if p_table not in ('shopping_lists','shopping_items','events','tasks','vault_items','wishes',
+                     'special_dates','love_notes','checklists','checklist_items','schedule_blocks') then
+    raise exception 'Table non autorisée : %', p_table;
+  end if;
+  if jsonb_array_length(p_rows) = 0 then return 0; end if;
+  perform set_config('nousdeux.silent', 'on', true);
+  for r in select * from jsonb_array_elements(p_rows) loop
+    if (r->>'household_id')::uuid is distinct from hid or r->>'id' is null then continue; end if;
+    -- seules les colonnes présentes dans la sauvegarde sont reprises (les autres gardent leur valeur par défaut)
+    select string_agg(quote_ident(c), ', ') into cols
+      from (select jsonb_object_keys(r) c) x
+     where c in (select column_name from information_schema.columns where table_schema = 'public' and table_name = p_table);
+    execute format('delete from public.%I where id = ($1->>''id'')::uuid and household_id = $2', p_table) using r, hid;
+    execute format('insert into public.%I (%s) select %s from jsonb_populate_record(null::public.%I, $1)', p_table, cols, cols, p_table) using r;
+    get diagnostics k = row_count;
+    n := n + k;
+  end loop;
+  perform set_config('nousdeux.silent', 'off', true);
+  return n;
+end $$;
+grant execute on function public.nd_restore(text, jsonb) to authenticated;
+
+-- =====================================================================
+-- 11. VERSION 1.5 : notifications de l'appli elle-même (Web Push)
+-- =====================================================================
+-- Un abonnement = un téléphone (ou navigateur) qui a accepté les notifications
+create table if not exists public.push_subscriptions (
+  id            uuid primary key default gen_random_uuid(),
+  profile_id    uuid not null references public.profiles(id) on delete cascade,
+  household_id  uuid not null references public.households(id) on delete cascade,
+  endpoint      text not null unique,
+  p256dh        text not null,
+  auth          text not null,
+  label         text,
+  last_ok_at    timestamptz,
+  created_at    timestamptz not null default now()
+);
+alter table public.push_subscriptions enable row level security;
+drop policy if exists "push: les miens" on public.push_subscriptions;
+create policy "push: les miens" on public.push_subscriptions
+  for all using (profile_id = auth.uid()) with check (profile_id = auth.uid());
+grant select, delete on public.push_subscriptions to authenticated;
+grant select, insert, update, delete on public.push_subscriptions to service_role;
+
+-- ntfy devient facultatif
+alter table public.profiles add column if not exists ntfy_enabled boolean not null default true;
+
+-- Secret partagé entre la base et le connecteur (créé automatiquement)
+insert into public.app_config(key, value)
+values ('push_secret', replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', ''))
+on conflict (key) do nothing;
+
+-- Enregistrer l'abonnement de ce téléphone (remplace un ancien abonnement du même téléphone)
+create or replace function public.save_push_subscription(p_endpoint text, p_p256dh text, p_auth text, p_label text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if my_household() is null then raise exception 'Aucun foyer'; end if;
+  delete from push_subscriptions where endpoint = p_endpoint;
+  insert into push_subscriptions(profile_id, household_id, endpoint, p256dh, auth, label)
+  values (auth.uid(), my_household(), p_endpoint, p_p256dh, p_auth, left(p_label, 80));
+end $$;
+grant execute on function public.save_push_subscription(text, text, text, text) to authenticated;
+
+-- Envoi d'une notification : ntfy (si activé) + notifications de l'appli (si abonné)
+-- v1.6 : chacun choisit les types de notifications qu'il veut recevoir + nuit silencieuse
+alter table public.profiles add column if not exists notif_prefs jsonb not null default '{}'::jsonb;
+alter table public.profiles add column if not exists quiet_night boolean not null default false;
+
+-- Type de notification, déduit de son étiquette
+create or replace function public.nd_kind(p_tags text[])
+returns text language sql immutable as $$
+  select case
+    when 'shopping_cart' = any(p_tags) then 'courses'
+    when 'memo' = any(p_tags) then 'taches_confiees'
+    when 'white_check_mark' = any(p_tags) or 'repeat' = any(p_tags) then 'taches_faites'
+    when 'wave' = any(p_tags) then 'relances'
+    when 'calendar' = any(p_tags) then 'agenda'
+    when 'alarm_clock' = any(p_tags) or 'hourglass' = any(p_tags) then 'rappels'
+    when 'love_letter' = any(p_tags) then 'mots'
+    when 'bulb' = any(p_tags) then 'envies'
+    when 'gift' = any(p_tags) then 'dates'
+    when 'file_folder' = any(p_tags) then 'coffre'
+    when 'sunny' = any(p_tags) then 'matin'
+    when 'car' = any(p_tags) or 'zap' = any(p_tags) then 'rapides'
+    when 'clock' = any(p_tags) then 'planning'
+    else 'autre' end
+$$;
+
+create or replace function public.nd_notify(p_profile uuid, p_title text, p_message text,
+                                            p_tags text[] default '{}', p_priority int default 3)
+returns void language plpgsql security definer set search_path = public, extensions as $$
+declare pr record; u text; sec text; kind text := nd_kind(p_tags); silent boolean; h int; app text; nt jsonb;
+begin
+  select ntfy_topic, ntfy_enabled, notif_prefs, quiet_night into pr from profiles where id = p_profile;
+  if not found then return; end if;
+  -- Cette personne a désactivé ce type de notification ?
+  if kind <> 'autre' and coalesce((pr.notif_prefs ->> kind)::boolean, true) = false then return; end if;
+  -- Nuit silencieuse : de 22h à 7h (heure de Paris), la notification arrive sans son
+  h := extract(hour from now() at time zone 'Europe/Paris');
+  silent := pr.quiet_night and (h >= 22 or h < 7);
+
+  if coalesce(pr.ntfy_enabled, true) and coalesce(pr.ntfy_topic, '') <> '' then
+    nt := jsonb_build_object('topic', pr.ntfy_topic, 'title', p_title, 'message', p_message,
+                             'priority', case when silent then 1 else p_priority end);
+    -- v2.1 : icône du type de notification + ouverture de la bonne page de l'appli
+    select value into app from app_config where key = 'app_url';
+    if app is not null then
+      nt := nt || jsonb_build_object(
+        'icon',    app || 'icons/notif/' || case when kind = 'autre' then 'test' else kind end || '.png',
+        'click',   app || '#' || nd_page(p_tags));
+    else
+      nt := nt || jsonb_build_object('tags', to_jsonb(p_tags));
+    end if;
+    perform net.http_post(url := 'https://ntfy.sh', body := nt, headers := '{"Content-Type": "application/json"}'::jsonb);
+  end if;
+  if exists (select 1 from push_subscriptions where profile_id = p_profile) then
+    select value into u from app_config where key = 'project_url';
+    select value into sec from app_config where key = 'push_secret';
+    if u is not null then
+      perform net.http_post(
+        url     := u || '/functions/v1/nousdeux-agenda?push=1',
+        body    := jsonb_build_object('secret', sec, 'profile', p_profile, 'title', p_title, 'message', p_message,
+                                      'tags', to_jsonb(p_tags), 'priority', case when silent then 1 else p_priority end,
+                                      'silent', silent),
+        headers := '{"Content-Type": "application/json"}'::jsonb,
+        timeout_milliseconds := 15000
+      );
+    end if;
+  end if;
+end $$;
+
+-- =====================================================================
+-- 12. VERSION 1.9 : fil d'activité, messages rapides, comptes à rebours
+-- =====================================================================
+alter table public.events add column if not exists countdown boolean not null default false;
+
+create table if not exists public.activity (
+  id            uuid primary key default gen_random_uuid(),
+  household_id  uuid not null references public.households(id) on delete cascade,
+  actor_id      uuid,
+  icon          text not null default '•',
+  text          text not null,
+  created_at    timestamptz not null default now()
+);
+create index if not exists activity_household_date on public.activity(household_id, created_at desc);
+alter table public.activity enable row level security;
+drop policy if exists "activite: lecture foyer" on public.activity;
+create policy "activite: lecture foyer" on public.activity for select using (household_id = public.my_household());
+grant select on public.activity to authenticated;
+grant select, insert, delete on public.activity to service_role;
+do $$ begin
+  if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'activity') then
+    alter publication supabase_realtime add table public.activity;
+  end if;
+end $$;
+
+-- Journal automatique : chaque action d'une personne est notée dans le fil
+create or replace function public.trg_activity() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare actor uuid := auth.uid(); ic text; txt text;
+begin
+  if current_setting('nousdeux.silent', true) = 'on' or actor is null then return new; end if;
+  -- (un « if » par table : PostgreSQL ne connaît que les colonnes de la table concernée)
+  if tg_table_name = 'shopping_items' then
+    if tg_op = 'INSERT' then ic := '🛒'; txt := 'a ajouté « ' || new.name || ' » aux courses'; end if;
+  elsif tg_table_name = 'tasks' then
+    if tg_op = 'INSERT' then
+      ic := '📝'; txt := 'a créé la tâche « ' || new.title || ' »' ||
+        case when new.assignee_id is null then ' pour vous deux'
+             when new.assignee_id <> actor then ' pour ' || nd_name(new.assignee_id) else '' end;
+    elsif new.done and not old.done then
+      ic := '✅'; txt := 'a terminé « ' || new.title || ' »';
+    elsif new.recurrence <> 'none' and not new.done and new.done_at is distinct from old.done_at and new.done_at is not null then
+      ic := '✅'; txt := 'a fait « ' || new.title || ' »';
+    end if;
+  elsif tg_table_name = 'events' then
+    if tg_op = 'INSERT' then
+      ic := '📅'; txt := 'a ajouté « ' || new.title || ' » à l''agenda (' ||
+        to_char(new.start_at at time zone 'Europe/Paris', case when new.all_day then 'DD/MM' else 'DD/MM à HH24:MI' end) || ')';
+    end if;
+  elsif tg_table_name = 'love_notes' then
+    if tg_op = 'INSERT' then ic := '💌'; txt := 'a écrit un petit mot'; end if;
+  elsif tg_table_name = 'wishes' then
+    if new.private_to is null then
+      if tg_op = 'INSERT' then ic := '💡'; txt := 'a ajouté l''envie « ' || new.title || ' »';
+      elsif new.done and not old.done then ic := '🎉'; txt := 'a coché l''envie « ' || new.title || ' »'; end if;
+    end if;
+  elsif tg_table_name = 'vault_items' then
+    if tg_op = 'INSERT' then ic := '🗂️'; txt := 'a ajouté « ' || new.title || ' » au coffre'; end if;
+  end if;
+  if txt is null then return new; end if;
+  insert into activity(household_id, actor_id, icon, text) values (new.household_id, actor, ic, txt);
+  return new;
+end $$;
+
+do $$
+declare t text;
+begin
+  foreach t in array array['shopping_items','tasks','events','love_notes','wishes','vault_items'] loop
+    execute format('drop trigger if exists activity_log on public.%I', t);
+    execute format('create trigger activity_log after insert or update on public.%I for each row execute function public.trg_activity()', t);
+  end loop;
+end $$;
+
+-- Messages rapides (« Je rentre »…) : notification à l'autre + trace dans le fil
+create or replace function public.send_quick(p_text text, p_icon text default '⚡')
+returns void language plpgsql security definer set search_path = public as $$
+declare hid uuid := my_household();
+begin
+  if hid is null then raise exception 'Aucun foyer'; end if;
+  insert into activity(household_id, actor_id, icon, text) values (hid, auth.uid(), p_icon, 'a envoyé : « ' || left(p_text, 200) || ' »');
+  perform nd_notify_others(hid, auth.uid(), p_icon || ' ' || nd_name(auth.uid()), left(p_text, 200),
+                           array[case when p_icon = '🚗' then 'car' else 'zap' end], 4);
+end $$;
+grant execute on function public.send_quick(text, text) to authenticated;
+
+-- Le fil garde 60 jours d'historique
+select cron.schedule('nousdeux-menage', '15 3 * * *', $$delete from public.activity where created_at < now() - interval '60 days'$$);
+
+-- =====================================================================
+-- 13. VERSION 2.0 : planning de la semaine (créneaux de 15 minutes)
+-- =====================================================================
+-- Un créneau = une personne, une activité, une heure de début et de fin (en minutes depuis minuit).
+-- Soit un jour précis (on_date), soit chaque semaine certains jours (weekdays : 0 = dimanche … 6 = samedi).
+create table if not exists public.schedule_blocks (
+  id            uuid primary key default gen_random_uuid(),
+  household_id  uuid not null references public.households(id) on delete cascade,
+  profile_id    uuid not null references public.profiles(id) on delete cascade,
+  kind          text not null default 'autre',
+  label         text not null,
+  away          boolean not null default true,       -- absent de la maison pendant ce créneau ?
+  start_min     smallint not null check (start_min between 0 and 1425 and start_min % 15 = 0),
+  end_min       smallint not null check (end_min between 15 and 1440 and end_min % 15 = 0),
+  weekdays      smallint[],                          -- répétition chaque semaine
+  on_date       date,                                -- ou un jour précis
+  skip_dates    date[] not null default '{}',        -- jours où la répétition est annulée
+  created_at    timestamptz not null default now(),
+  check (end_min > start_min),
+  check (on_date is not null or coalesce(array_length(weekdays, 1), 0) > 0)
+);
+create index if not exists schedule_household on public.schedule_blocks(household_id);
+alter table public.schedule_blocks enable row level security;
+-- Tout le foyer voit le planning de chacun, mais chacun ne modifie que le sien
+drop policy if exists "planning: lecture foyer" on public.schedule_blocks;
+create policy "planning: lecture foyer" on public.schedule_blocks for select using (household_id = public.my_household());
+drop policy if exists "planning: le mien" on public.schedule_blocks;
+create policy "planning: le mien" on public.schedule_blocks for all
+  using (profile_id = auth.uid()) with check (profile_id = auth.uid() and household_id = public.my_household());
+grant select, insert, update, delete on public.schedule_blocks to authenticated;
+grant select, insert, update, delete on public.schedule_blocks to service_role;
+do $$ begin
+  if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'schedule_blocks') then
+    alter publication supabase_realtime add table public.schedule_blocks;
+  end if;
+end $$;
+
+-- Nouveau créneau → l'autre est prévenu + trace dans le fil d'activité
+create or replace function public.trg_schedule_added() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare quand text; heures text;
+begin
+  if current_setting('nousdeux.silent', true) = 'on' then return new; end if;
+  heures := to_char(make_time(new.start_min / 60, new.start_min % 60, 0), 'HH24"h"MI') || '–' ||
+            case when new.end_min = 1440 then '24h00' else to_char(make_time(new.end_min / 60, new.end_min % 60, 0), 'HH24"h"MI') end;
+  quand := case when new.on_date is not null then 'le ' || to_char(new.on_date, 'DD/MM')
+                when new.weekdays @> array[1,2,3,4,5]::smallint[] and array_length(new.weekdays, 1) = 5 then 'du lundi au vendredi'
+                else 'chaque ' || (select string_agg((array['dimanche','lundi','mardi','mercredi','jeudi','vendredi','samedi'])[d + 1], ', ' order by (d + 6) % 7)
+                                   from unnest(new.weekdays) d) end;
+  insert into activity(household_id, actor_id, icon, text)
+  values (new.household_id, new.profile_id, '🕒', 'a ajouté à son planning : ' || new.label || ' ' || quand || ', ' || heures);
+  perform nd_notify_others(new.household_id, new.profile_id, '🕒 Planning de ' || nd_name(new.profile_id),
+                           new.label || ' ' || quand || ', ' || heures, array['clock'], 2);
+  return new;
+end $$;
+drop trigger if exists schedule_added on public.schedule_blocks;
+create trigger schedule_added after insert on public.schedule_blocks
+  for each row execute function public.trg_schedule_added();
+
+-- =====================================================================
+-- 14. VERSION 2.1 : notifications soignées
+-- =====================================================================
+-- Page de l'appli à ouvrir selon le type de notification
+create or replace function public.nd_page(p_tags text[])
+returns text language sql immutable as $$
+  select case nd_kind(p_tags)
+    when 'courses' then 'courses' when 'mots' then 'mots' when 'agenda' then 'agenda' when 'rappels' then 'agenda'
+    when 'envies' then 'moments' when 'dates' then 'moments' when 'coffre' then 'coffre' when 'planning' then 'planning'
+    when 'taches_confiees' then 'taches' when 'taches_faites' then 'taches' when 'relances' then 'taches'
+    else 'accueil' end
+$$;
+
+-- Adresse de l'appli (GitHub Pages), enregistrée automatiquement par l'appli : sert aux icônes ntfy
+create or replace function public.nd_register_app(p_url text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if p_url !~ '^https://[^ ]+/$' then return; end if;
+  insert into app_config(key, value) values ('app_url', p_url) on conflict (key) do update set value = excluded.value;
+end $$;
+grant execute on function public.nd_register_app(text) to authenticated;
+
+-- =====================================================================
+-- 15. VERSION 2.1 : des notifications courtes et bien dites
+--     Règle : en titre, la chose ; en dessous, qui et quand.
+-- =====================================================================
+-- « aujourd'hui à 19h30 », « demain », « sam. 6 déc. à 19h30 »
+create or replace function public.nd_quand(p_at timestamptz, p_all_day boolean default false)
+returns text language plpgsql stable as $$
+declare l timestamp := p_at at time zone 'Europe/Paris'; d date := l::date;
+        today date := (now() at time zone 'Europe/Paris')::date; j text; h text;
+begin
+  h := case when p_all_day then '' else ' à ' || to_char(l, 'FMHH24"h"MI') end;
+  j := case when d = today then 'aujourd''hui' when d = today + 1 then 'demain'
+            else (array['dim.','lun.','mar.','mer.','jeu.','ven.','sam.'])[extract(dow from d)::int + 1] || ' ' ||
+                 extract(day from d)::int || ' ' ||
+                 (array['janv.','févr.','mars','avr.','mai','juin','juil.','août','sept.','oct.','nov.','déc.'])[extract(month from d)::int] end;
+  return j || h;
+end $$;
+
+create or replace function public.trg_item_added() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare lname text;
+begin
+  if current_setting('nousdeux.silent', true) = 'on' then return new; end if;
+  select name into lname from shopping_lists where id = new.list_id;
+  perform nd_notify_others(new.household_id, new.created_by,
+    '🛒 ' || new.name || coalesce(' (' || nullif(new.qty, '') || ')', ''),
+    'Ajouté par ' || nd_name(new.created_by) || coalesce(' · ' || lname, ''),
+    array['shopping_cart'], 2);
+  return new;
+end $$;
+
+create or replace function public.trg_task_changed() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare who uuid;
+begin
+  if current_setting('nousdeux.silent', true) = 'on' then return new; end if;
+  if tg_op = 'INSERT' then
+    if new.assignee_id is null then
+      perform nd_notify_others(new.household_id, new.created_by, '📝 ' || new.title,
+        'Tâche à deux, ajoutée par ' || nd_name(new.created_by)
+        || coalesce(' · pour ' || nd_quand(new.due_at, true), ''), array['memo'], 3);
+    elsif new.assignee_id is distinct from new.created_by then
+      perform nd_notify(new.assignee_id, '📝 ' || new.title,
+        nd_name(new.created_by) || ' te la confie' || coalesce(' · pour ' || nd_quand(new.due_at, true), ''), array['memo'], 3);
+    end if;
+  elsif tg_op = 'UPDATE' and new.done and not old.done then
+    who := coalesce(new.done_by, auth.uid());
+    perform nd_notify_others(new.household_id, who, '✅ ' || new.title,
+      'Fait par ' || nd_name(who), array['white_check_mark'], 2);
+  elsif tg_op = 'UPDATE' and not new.done and new.recurrence <> 'none'
+        and new.done_at is distinct from old.done_at and new.done_at is not null then
+    who := coalesce(new.done_by, auth.uid());
+    perform nd_notify_others(new.household_id, who, '✅ ' || new.title,
+      'Fait par ' || nd_name(who) || ' · prochaine fois ' || nd_quand(new.due_at, true), array['repeat'], 2);
+  end if;
+  return new;
+end $$;
+
+create or replace function public.trg_event_added() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if current_setting('nousdeux.silent', true) = 'on' then return new; end if;
+  perform nd_notify_others(new.household_id, new.created_by, '📅 ' || new.title,
+    initcap(left(nd_quand(new.start_at, new.all_day), 1)) || substr(nd_quand(new.start_at, new.all_day), 2)
+    || ' · ajouté par ' || nd_name(new.created_by), array['calendar'], 3);
+  return new;
+end $$;
+
+create or replace function public.nudge_task(p_task uuid)
+returns void language plpgsql security definer set search_path = public as $$
+declare t record;
+begin
+  select * into t from tasks where id = p_task and household_id = my_household();
+  if t is null then raise exception 'Tâche introuvable'; end if;
+  if t.assignee_id is null then
+    perform nd_notify_others(t.household_id, auth.uid(), '👋 ' || t.title,
+      nd_name(auth.uid()) || ' te le rappelle gentiment', array['wave'], 4);
+  else
+    perform nd_notify(t.assignee_id, '👋 ' || t.title,
+      nd_name(auth.uid()) || ' te le rappelle gentiment', array['wave'], 4);
+  end if;
+end $$;
+
+create or replace function public.nd_send_reminders()
+returns void language plpgsql security definer set search_path = public as $$
+declare e record; t record; p record; corps text;
+begin
+  for e in
+    select * from events
+    where remind_minutes is not null and not reminded
+      and start_at - make_interval(mins => remind_minutes) <= now()
+      and start_at > now() - interval '2 hours'
+  loop
+    corps := 'À ' || to_char(e.start_at at time zone 'Europe/Paris', 'FMHH24"h"MI') || coalesce(' · ' || nullif(e.location, ''), '');
+    for p in select id from profiles where household_id = e.household_id and (e.owner_id is null or id = e.owner_id) loop
+      perform nd_notify(p.id, '⏰ ' || e.title, corps, array['alarm_clock'], 4);
+    end loop;
+    update events set reminded = true where id = e.id;
+  end loop;
+
+  for t in
+    select * from tasks
+    where not done and not remind_sent and due_at is not null and due_at <= now()
+      and due_at > now() - interval '1 day'
+      and to_char(due_at at time zone 'Europe/Paris', 'HH24:MI') <> '23:59'
+  loop
+    for p in select id from profiles where household_id = t.household_id and (t.assignee_id is null or id = t.assignee_id) loop
+      perform nd_notify(p.id, '⏰ ' || t.title, 'C''est le moment', array['hourglass'], 4);
+    end loop;
+    update tasks set remind_sent = true where id = t.id;
+  end loop;
+end $$;
+
+-- Résumé du matin : deux lignes, pas plus
+create or replace function public.nd_morning_digest()
+returns void language plpgsql security definer set search_path = public as $$
+declare p record; ev text; nt int; nb int; l2 text[];
+begin
+  for p in select * from profiles where morning_digest and household_id is not null loop
+    select string_agg(case when all_day then title else to_char(start_at at time zone 'Europe/Paris', 'FMHH24"h"MI') || ' ' || title end,
+                      ' · ' order by start_at)
+      into ev from events
+     where household_id = p.household_id and (owner_id is null or owner_id = p.id)
+       and (start_at at time zone 'Europe/Paris')::date = (now() at time zone 'Europe/Paris')::date;
+    select count(*) into nt from tasks
+     where household_id = p.household_id and not done and (assignee_id is null or assignee_id = p.id)
+       and due_at is not null and (due_at at time zone 'Europe/Paris')::date <= (now() at time zone 'Europe/Paris')::date;
+    select count(*) into nb from shopping_items where household_id = p.household_id and not checked;
+    l2 := array[]::text[];
+    if nt > 0 then l2 := l2 || (nt || case when nt = 1 then ' tâche' else ' tâches' end); end if;
+    if nb > 0 then l2 := l2 || (nb || case when nb = 1 then ' article' else ' articles' end || ' à acheter'); end if;
+    perform nd_notify(p.id, '☀️ Bonjour ' || p.display_name,
+      coalesce(ev, 'Rien de prévu aujourd''hui') || coalesce(E'\n' || nullif(array_to_string(l2, ' · '), ''), ''),
+      array['sunny'], 3);
+  end loop;
+end $$;
+
+create or replace function public.trg_note_added() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if current_setting('nousdeux.silent', true) = 'on' then return new; end if;
+  perform nd_notify_others(new.household_id, new.from_id, '💌 Un mot de ' || nd_name(new.from_id),
+    left(new.body, 200), array['love_letter'], 4);
+  return new;
+end $$;
+
+create or replace function public.trg_wish_added() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if current_setting('nousdeux.silent', true) = 'on' then return new; end if;
+  if new.private_to is null then
+    perform nd_notify_others(new.household_id, new.created_by, '💡 ' || new.title,
+      'Une envie de ' || nd_name(new.created_by), array['bulb'], 2);
+  end if;
+  return new;
+end $$;
+
+create or replace function public.nd_daily_alerts()
+returns void language plpgsql security definer set search_path = public as $$
+declare r record; p record; today date := (now() at time zone 'Europe/Paris')::date; nxt date; n int; age text;
+begin
+  for r in select * from special_dates loop
+    nxt := nd_next_occurrence(r.month, r.day, today);
+    n := nxt - today;
+    if n = r.remind_days or n = 0 or (n = 1 and r.remind_days > 1) then
+      age := case when r.year is not null and r.kind in ('anniv','mariage')
+                  then ' · ' || (extract(year from nxt)::int - r.year) || ' ans' else '' end;
+      for p in select id from profiles where household_id = r.household_id and (not r.only_me or id = r.created_by) loop
+        perform nd_notify(p.id, case when n = 0 then '🎉 ' else '🎁 ' end || r.title,
+          case when n = 0 then 'C''est aujourd''hui' when n = 1 then 'C''est demain'
+               else 'Dans ' || n || ' jours · ' || nd_quand(nxt::timestamp at time zone 'Europe/Paris', true) end || age,
+          array['gift'], case when n = 0 then 4 else 3 end);
+      end loop;
+    end if;
+  end loop;
+
+  for r in select * from vault_items where expires_on is not null loop
+    n := r.expires_on - today;
+    if n = r.remind_days or n = 7 or n = 0 then
+      perform nd_notify_others(r.household_id, null, '📂 ' || r.title,
+        case when n = 0 then 'Expire aujourd''hui' else 'Expire dans ' || n || ' jours · le ' || to_char(r.expires_on, 'DD/MM/YYYY') end,
+        array['file_folder'], 3);
+    end if;
+  end loop;
+end $$;
+
+create or replace function public.send_quick(p_text text, p_icon text default '⚡')
+returns void language plpgsql security definer set search_path = public as $$
+declare hid uuid := my_household(); qui text := nd_name(auth.uid());
+begin
+  if hid is null then raise exception 'Aucun foyer'; end if;
+  insert into activity(household_id, actor_id, icon, text) values (hid, auth.uid(), p_icon, 'a envoyé : « ' || left(p_text, 200) || ' »');
+  perform nd_notify_others(hid, auth.uid(),
+    case when p_icon = '🚗' then '🚗 ' || qui || ' est en route' else p_icon || ' ' || qui end,
+    left(p_text, 200), array[case when p_icon = '🚗' then 'car' else 'zap' end], 4);
+end $$;
+
+create or replace function public.trg_schedule_added() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare quand text; heures text;
+begin
+  if current_setting('nousdeux.silent', true) = 'on' then return new; end if;
+  heures := to_char(make_time(new.start_min / 60, new.start_min % 60, 0), 'FMHH24"h"MI') || '–' ||
+            case when new.end_min = 1440 then '24h' else to_char(make_time(new.end_min / 60, new.end_min % 60, 0), 'FMHH24"h"MI') end;
+  quand := case when new.on_date is not null then nd_quand(new.on_date::timestamp at time zone 'Europe/Paris', true)
+                when new.weekdays @> array[1,2,3,4,5]::smallint[] and array_length(new.weekdays, 1) = 5 then 'du lundi au vendredi'
+                else 'chaque ' || (select string_agg((array['dimanche','lundi','mardi','mercredi','jeudi','vendredi','samedi'])[d + 1], ', ' order by (d + 6) % 7)
+                                   from unnest(new.weekdays) d) end;
+  insert into activity(household_id, actor_id, icon, text)
+  values (new.household_id, new.profile_id, '🕒', 'a ajouté à son planning : ' || new.label || ' ' || quand || ', ' || heures);
+  perform nd_notify_others(new.household_id, new.profile_id, '🕒 ' || new.label,
+    initcap(left(quand, 1)) || substr(quand, 2) || ', ' || heures || ' · planning de ' || nd_name(new.profile_id), array['clock'], 2);
+  return new;
+end $$;
+
+-- Notification d'essai, pour chaque type (Plus → Notifications → Aperçu)
+drop function if exists public.test_notification();
+create or replace function public.test_notification(p_kind text default 'test')
+returns void language plpgsql security definer set search_path = public as $$
+declare q text := nd_name(auth.uid());
+begin
+  perform case p_kind
+    when 'courses'  then nd_notify(auth.uid(), '🛒 Lait (2 L)', 'Ajouté par ' || q || ' · Supermarché', array['shopping_cart'], 2)
+    when 'mots'     then nd_notify(auth.uid(), '💌 Un mot de ' || q, 'Pizza devant un film ce soir ?', array['love_letter'], 4)
+    when 'taches_confiees' then nd_notify(auth.uid(), '📝 Appeler le plombier', q || ' te la confie · pour demain', array['memo'], 3)
+    when 'taches_faites'   then nd_notify(auth.uid(), '✅ Sortir les poubelles', 'Fait par ' || q, array['white_check_mark'], 2)
+    when 'relances' then nd_notify(auth.uid(), '👋 Réserver le restaurant', q || ' te le rappelle gentiment', array['wave'], 4)
+    when 'agenda'   then nd_notify(auth.uid(), '📅 Dîner chez les parents', 'Dim. 6 déc. à 19h30 · ajouté par ' || q, array['calendar'], 3)
+    when 'rappels'  then nd_notify(auth.uid(), '⏰ Dentiste', 'À 14h00 · Cabinet du centre', array['alarm_clock'], 4)
+    when 'envies'   then nd_notify(auth.uid(), '💡 Resto japonais', 'Une envie de ' || q, array['bulb'], 2)
+    when 'dates'    then nd_notify(auth.uid(), '🎁 Anniversaire de mariage', 'Dans 7 jours · lun. 14 juin · 5 ans', array['gift'], 3)
+    when 'coffre'   then nd_notify(auth.uid(), '📂 Contrôle technique', 'Expire dans 30 jours · le 15/01/2027', array['file_folder'], 3)
+    when 'matin'    then nd_notify(auth.uid(), '☀️ Bonjour ' || q, '17h30 Rendez-vous banque' || E'\n' || '1 tâche · 8 articles à acheter', array['sunny'], 3)
+    when 'rapides'  then nd_notify(auth.uid(), '🚗 ' || q || ' est en route', 'J''arrive vers 18h20', array['car'], 4)
+    when 'planning' then nd_notify(auth.uid(), '🕒 Yoga', 'Chaque vendredi, 19h00–20h00 · planning de ' || q, array['clock'], 2)
+    else nd_notify(auth.uid(), '🔔 Notifications activées', 'Tout fonctionne sur ce téléphone', array['tada'], 3)
+  end;
+end $$;
+grant execute on function public.test_notification(text) to authenticated;
+
+-- Fini ! 🎉

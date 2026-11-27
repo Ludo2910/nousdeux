@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>NousDeux</title>
+  <meta name="description" content="Notre organisation à deux : agenda, tâches, courses.">
+  <meta name="theme-color" content="#4f7cff">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="NousDeux">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="icons/favicon-64.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="style.css">
+  <script>
+    // Applique le thème choisi avant l'affichage (évite un flash blanc ou noir)
+    try { var t = JSON.parse(localStorage.getItem("nousdeux-theme")); if (t === "light" || t === "dark") document.documentElement.setAttribute("data-nd-theme", t); } catch (e) {}
+  </script>
+</head>
+<body>
+  <div id="app"><div class="splash"><img src="icons/icon-192.png" alt="" width="96" height="96"><span>NousDeux</span></div></div>
+  <div id="sheet-root"></div>
+  <div id="toast-root"></div>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
