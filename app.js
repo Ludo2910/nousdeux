@@ -285,7 +285,7 @@ function makeDemoBackend() {
       save(); emit(t); emit("activity");
       if (t === "shopping_items") notify(others(db.me), `🛒 ${r.name}${r.qty ? ` (${r.qty})` : ""}`, `Ajouté par ${name(db.me)}`, "courses");
       if (t === "events") notify(others(db.me), `📅 ${r.title}`, `Ajouté par ${name(db.me)}`, "agenda");
-      if (t === "love_notes") notify(others(db.me), `💌 Un mot de ${name(db.me)}`, r.body, "mots");
+      if (t === "love_notes") notify(others(db.me), r.hidden ? `🔒 Un mot secret de ${name(db.me)}` : `💌 Un mot de ${name(db.me)}`, r.hidden ? "Ouvre NousDeux pour le découvrir 🤫" : r.body, "mots");
       if (t === "wishes" && !r.private_to) notify(others(db.me), `💡 ${r.title}`, `Une envie de ${name(db.me)}`, "envies");
       if (t === "tasks") {
         const to = r.assignee_id ? db.profiles.filter((p) => p.id === r.assignee_id && p.id !== db.me) : others(db.me);
@@ -535,6 +535,7 @@ function render() {
   const r = route();
   const y = window.scrollY;
   const keepScroll = render.last === r;
+  if (r !== "mots" && S.revealedNotes?.size) S.revealedNotes.clear();
   render.last = r;
   const { html, fab, mount } = ROUTES[r].view();
   $("#app").innerHTML = `
@@ -1133,6 +1134,7 @@ function blockPushInvite() {
 }
 function blockNote() {
   const note = (S.love_notes || []).filter((n) => n.from_id !== S.me.id && !n.read_at).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+  if (note?.hidden) return `<a class="note-banner secret" href="#mots"><small>🔒 Mot secret de ${esc(personName(note.from_id))}</small><div>Touche pour aller le découvrir 🤫</div></a>`;
   return note ? `<a class="note-banner" href="#mots" style="background:${esc(note.color)}"><small>💌 Petit mot de ${esc(personName(note.from_id))}</small><div>${esc(note.body)}</div></a>` : "";
 }
 function blockReminders() {
@@ -1173,6 +1175,7 @@ function viewPlus() {
 }
 
 /* ---------- Petits mots ---------- */
+S.revealedNotes = new Set();
 function viewNotes() {
   const notes = [...(S.love_notes || [])].sort((a, b) => b.created_at.localeCompare(a.created_at));
   const quick = ["Je t'aime ❤️", "Bonne journée ☀️", "Pense au pain 🥖", "Je rentre tard 🌙", "Merci 🙏", "Tu me manques 🥰"];
@@ -1182,26 +1185,49 @@ function viewNotes() {
       <div class="card">
         <textarea id="note" maxlength="500" placeholder="Écris un petit mot…" style="background:${color}"></textarea>
         <div class="suggest" style="margin-top:8px">${quick.map((q) => `<button data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div>
+        <button class="secret-toggle ${S.noteSecret ? "on" : ""}" id="secret" aria-pressed="${!!S.noteSecret}">🔒 Mot secret <small>${S.noteSecret ? "Activé : la notification ne montrera pas le texte" : "La notification ne montrera pas le texte"}</small></button>
         <div class="note-actions"><div class="colors">${NOTE_COLORS.map((c) => `<button data-c="${c}" class="${c === color ? "on" : ""}" style="background:${c}"></button>`).join("")}</div>
-        <button class="btn" id="send" style="width:auto;margin:0;padding:12px 20px">Envoyer 💌</button></div>
+        <button class="btn" id="send" style="width:auto;margin:0;padding:12px 20px">${S.noteSecret ? "Envoyer en secret 🔒" : "Envoyer 💌"}</button></div>
       </div>
-      <div class="board">${notes.length ? notes.map((n, i) => `
-        <div class="sticky ${n.from_id !== S.me.id && !n.read_at ? "new" : ""}" style="background:${esc(n.color)};--r:${(i % 3 - 1) * 1.2}deg">
+      <div class="board">${notes.length ? notes.map((n, i) => {
+        const locked = n.hidden && n.from_id !== S.me.id && !S.revealedNotes.has(n.id);
+        return `
+        <div class="sticky ${n.from_id !== S.me.id && !n.read_at ? "new" : ""} ${locked ? "locked" : ""}" style="background:${esc(n.color)};--r:${(i % 3 - 1) * 1.2}deg">
           <button class="x" data-del="${n.id}" aria-label="Effacer">✕</button>
-          <div class="body">${esc(n.body)}</div>
+          ${locked ? `<div class="body secret-body">🔒 Mot secret</div><button class="reveal" data-reveal="${n.id}">👀 Découvrir le message</button>`
+            : `<div class="body">${esc(n.body)}</div>${n.hidden ? `<span class="secret-chip">🔒 secret${n.from_id !== S.me.id ? ` · <button class="rehide" data-hide="${n.id}">recacher</button>` : ""}</span>` : ""}`}
           <small>— ${esc(personName(n.from_id))} · ${esc(ago(n.created_at))}</small>
-        </div>`).join("") : `<div class="empty">Aucun petit mot pour l'instant. Lance-toi ! 😊</div>`}</div>`,
+        </div>`; }).join("") : `<div class="empty">Aucun petit mot pour l'instant. Lance-toi ! 😊</div>`}</div>`,
     mount(root) {
       const ta = $("#note", root);
+      // le brouillon survit aux rafraîchissements de l'écran
+      if (S.noteDraft) ta.value = S.noteDraft;
+      ta.addEventListener("input", () => (S.noteDraft = ta.value));
       $$("[data-c]", root).forEach((b) => (b.onclick = () => { color = b.dataset.c; ta.style.background = color; $$("[data-c]", root).forEach((x) => x.classList.toggle("on", x === b)); }));
       $$("[data-q]", root).forEach((b) => (b.onclick = () => { ta.value = (ta.value ? ta.value + " " : "") + b.dataset.q; ta.focus(); }));
       $("#send", root).onclick = async () => {
         const body = ta.value.trim(); if (!body) return toast("Écris d'abord ton petit mot 😉");
-        ta.value = "";
-        await safe(() => api.insert("love_notes", { household_id: S.household.id, from_id: S.me.id, body, color }), api.demo ? null : "💌 Envoyé !");
+        ta.value = ""; S.noteDraft = "";
+        const hidden = !!S.noteSecret;
+        await safe(() => api.insert("love_notes", { household_id: S.household.id, from_id: S.me.id, body, color, hidden }), api.demo ? null : hidden ? "🔒 Mot secret envoyé !" : "💌 Envoyé !");
       };
+      $("#secret", root).onclick = (e) => {
+        S.noteSecret = !S.noteSecret;
+        const b = e.currentTarget; b.classList.toggle("on", S.noteSecret); b.setAttribute("aria-pressed", S.noteSecret);
+        b.querySelector("small").textContent = S.noteSecret ? "Activé : la notification ne montrera pas le texte" : "La notification ne montrera pas le texte";
+        $("#send", root).textContent = S.noteSecret ? "Envoyer en secret 🔒" : "Envoyer 💌";
+      };
+      $$("[data-reveal]", root).forEach((b) => (b.onclick = () => {
+        const n = S.love_notes.find((x) => x.id === b.dataset.reveal);
+        S.revealedNotes.add(n.id);
+        if (!n.read_at) api.update("love_notes", n.id, { read_at: new Date().toISOString() }).catch(() => {});
+        render();
+        // il se recache tout seul au bout de 2 minutes, ou en quittant la page
+        setTimeout(() => { if (S.revealedNotes.delete(n.id) && route() === "mots") render(); }, 120000);
+      }));
+      $$("[data-hide]", root).forEach((b) => (b.onclick = () => { S.revealedNotes.delete(b.dataset.hide); render(); }));
       $$("[data-del]", root).forEach((b) => (b.onclick = () => { if (confirm("Effacer ce petit mot ?")) safe(() => api.remove("love_notes", b.dataset.del)); }));
-      const unread = (S.love_notes || []).filter((n) => n.from_id !== S.me.id && !n.read_at);
+      const unread = (S.love_notes || []).filter((n) => n.from_id !== S.me.id && !n.read_at && !n.hidden);
       if (unread.length) setTimeout(() => unread.forEach((n) => api.update("love_notes", n.id, { read_at: new Date().toISOString() }).catch(() => {})), 1500);
     },
   };
@@ -2070,7 +2096,7 @@ function searchAll(q) {
   add("w", "💡", "Envies", (S.wishes || []).filter((w) => hit(w.title, w.notes)), (w) => WISH_KIND[w.kind]?.[1] || "", (w) => wishSheet(w));
   add("d", "🎂", "Dates importantes", visibleDates().filter((d) => hit(d.title)), (d) => fmtDM.format(nextOcc(d)), (d) => dateSheet(d));
   add("l", "📋", "Listes", (S.checklist_items || []).filter((i) => hit(i.text)).concat((S.checklists || []).filter((l) => hit(l.name))), (i) => i.checklist_id ? (S.checklists.find((l) => l.id === i.checklist_id)?.name || "") : "Liste", (i) => { S.checklistId = i.checklist_id || i.id; location.hash = "listes"; });
-  add("m", "💌", "Petits mots", (S.love_notes || []).filter((n) => hit(n.body)), (n) => "De " + personName(n.from_id), () => { location.hash = "mots"; });
+  add("m", "💌", "Petits mots", (S.love_notes || []).filter((n) => !(n.hidden && n.from_id !== S.me.id) && hit(n.body)), (n) => "De " + personName(n.from_id), () => { location.hash = "mots"; });
   return out;
 }
 function viewSearch() {
@@ -2886,7 +2912,7 @@ function viewSettings() {
         : "Dans <b>Chrome</b> : menu <b>⋮</b> → « Ajouter à l'écran d'accueil » / « Installer l'application »."}</div>
       ${deferredInstall ? `<button class="btn" id="install">Installer maintenant</button>` : ""}</div>
     ${api.demo ? "" : `<button class="btn danger" id="logout">Se déconnecter</button>`}
-    <div class="hint" style="text-align:center;margin-top:20px">NousDeux · version 2.4 · mise à jour automatique</div>`;
+    <div class="hint" style="text-align:center;margin-top:20px">NousDeux · version 2.5 · mise à jour automatique</div>`;
   return {
     html, mount(root) {
       bindTestNotif(root);
@@ -3033,7 +3059,7 @@ window.NousDeux = { S, get api() { return api; } }; // pratique pour déboguer
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "2.4.0";
+const APP_VERSION = "2.5.0";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;

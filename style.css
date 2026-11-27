@@ -476,3 +476,17 @@ nav.bottom .side-brand, nav.bottom .side-sep, nav.bottom .side-only, nav.bottom 
 .stamp { display: flex; flex-direction: column; line-height: 1.15; }
 .stamp b { font-size: 14px; text-transform: capitalize; }
 .stamp small { font-size: 12px; font-weight: 500; color: var(--muted); white-space: nowrap; }
+
+/* v2.5 — petits mots secrets */
+.secret-toggle { display: flex; flex-direction: column; align-items: flex-start; width: 100%; margin-top: 10px; padding: 10px 14px; border-radius: 14px;
+  border: 1.5px dashed var(--line); background: none; color: var(--text); font-weight: 700; font-size: 15px; text-align: left; }
+.secret-toggle small { font-weight: 400; font-size: 12px; color: var(--muted); margin-top: 2px; }
+.secret-toggle.on { border-style: solid; border-color: #8f5cf6; background: color-mix(in srgb, #8f5cf6 14%, transparent); }
+.secret-toggle.on small { color: inherit; opacity: .8; }
+.sticky.locked { background: repeating-linear-gradient(45deg, #2d2440, #2d2440 10px, #352a4d 10px, #352a4d 20px) !important; color: #fff; }
+.sticky.locked small { color: #e6dcff; }
+.secret-body { font-size: 18px; font-weight: 700; }
+.sticky .reveal { margin-top: 10px; border: 0; border-radius: 99px; padding: 9px 14px; font-weight: 700; background: #fff; color: #3b2a63; }
+.secret-chip { display: inline-block; margin-top: 6px; font-size: 12px; font-weight: 700; opacity: .7; }
+.secret-chip .rehide { border: 0; background: none; padding: 0; font: inherit; text-decoration: underline; color: inherit; }
+.note-banner.secret { background: repeating-linear-gradient(45deg, #2d2440, #2d2440 10px, #352a4d 10px, #352a4d 20px); color: #fff; }
