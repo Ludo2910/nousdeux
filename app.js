@@ -310,6 +310,8 @@ function makeDemoBackend() {
         for (const r of args.p_rows) { db[args.p_table] = db[args.p_table].filter((x) => x.id !== r.id); db[args.p_table].push(r); }
         save(); emit(args.p_table); return args.p_rows.length;
       }
+      if (fn === "test_notification_partner") { if (!S.partner) throw new Error("Personne d'autre dans le foyer pour l'instant"); notify(others(db.me), `🧪 Test de ${name(db.me)}`, "Si tu lis ceci, les notifications marchent sur ton appareil 👍", "test"); return 1; }
+      if (fn === "notif_diagnostic") return db.profiles.map((p) => ({ id: p.id, name: p.display_name, devices: p.id === db.me ? 1 : 0, labels: p.id === db.me ? "Démo" : null, last_ok: p.id === db.me ? new Date().toISOString() : null, ntfy: !!p.ntfy_topic }));
       if (fn === "test_notification") { const x = notifSample(args?.p_kind || "test", name(db.me)); notify(db.profiles.filter((p) => p.id === db.me), x.title, x.body, args?.p_kind || "test"); }
     },
     async updateProfile(patch) { await this.update("profiles", db.me, patch); },
@@ -2773,6 +2775,72 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", () => ap
 /* ------------------------------------------------------------------ */
 /* Vue : Réglages                                                      */
 /* ------------------------------------------------------------------ */
+/* ------------------------------------------------------------------ */
+/* Réglages : tester les notifications                                 */
+/* ------------------------------------------------------------------ */
+S.ntest = { kind: "test", diag: null, loading: false, log: [] };
+async function loadNotifDiag() {
+  if (S.ntest.loading) return;
+  S.ntest.loading = true;
+  try { S.ntest.diag = await api.rpc("notif_diagnostic"); } catch (e) { S.ntest.diag = { error: e.message || String(e) }; }
+  S.ntest.loading = false;
+  if (route() === "reglages") render();
+}
+function testNotifCard() {
+  const T = S.ntest;
+  if (!T.diag && !T.loading) loadNotifDiag();
+  if (!S.push.checked) checkPush().then(() => route() === "reglages" && render());
+  const perm = !PUSH_OK ? "absent" : Notification.permission;
+  const here = api.demo ? `<div class="status good">🧪 Mode démo : les notifications s'affichent en bannière dans l'appli.</div>`
+    : perm === "absent" ? `<div class="status bad">⚠️ Ce navigateur ne gère pas les notifications${IS_IOS && !STANDALONE ? " : installe d'abord NousDeux sur l'écran d'accueil (Safari → Partager → Sur l'écran d'accueil)" : ""}.</div>`
+    : perm === "denied" ? `<div class="status bad">🔕 Notifications refusées sur cet appareil. Voir <a href="#notifications">Notifications</a> pour les réautoriser.</div>`
+    : S.push.subscribed ? `<div class="status good">✅ Cet appareil est inscrit : il peut recevoir les notifications.</div>`
+    : `<div class="status wait">⏳ Cet appareil n'est pas encore inscrit. <a href="#notifications">Activer les notifications</a></div>`;
+  const people = Array.isArray(T.diag) ? T.diag.map((p) => `<div class="row"><span class="dot" style="background:${esc(personColor(p.id))}"></span>
+      <div class="main"><div class="title">${esc(p.name)}${p.id === S.me.id ? " (moi)" : ""}</div>
+      <div class="meta">${p.devices ? `📱 ${p.devices} appareil${p.devices > 1 ? "s" : ""} inscrit${p.devices > 1 ? "s" : ""}${p.labels ? ` (${esc(p.labels)})` : ""}` : "📵 Aucun appareil inscrit"}
+      · ntfy ${p.ntfy ? "✅" : "—"}${p.last_ok ? ` · dernière réussie ${esc(ago(p.last_ok))}` : ""}</div></div></div>`).join("")
+    : T.diag?.error ? `<div class="hint">⚠️ ${esc(T.diag.error)}</div>` : `<div class="hint">Chargement…</div>`;
+  const opts = Object.keys(NOTIF_LOOK).map((k) => `<option value="${k}" ${k === T.kind ? "selected" : ""}>${NOTIF_LABEL[k]}</option>`).join("");
+  return `<div class="card ntest"><h2>🧪 Tester les notifications</h2>
+      <div class="group-title" style="margin-top:4px">Cet appareil</div>${here}
+      <div class="group-title">Le foyer</div>${people}
+      <button class="btn ghost small" id="nt-refresh">🔄 Actualiser l'état</button>
+      <div class="group-title">Lancer un test</div>
+      <label class="f">Type de notification</label><select id="nt-kind">${opts}</select>
+      <div class="nt-buttons">
+        <button class="btn" id="nt-local">📲 Afficher ici<small>Sans internet : vérifie l'affichage sur cet appareil</small></button>
+        <button class="btn" id="nt-server">☁️ Envoyer à mes appareils<small>Passe par le serveur, comme une vraie notification</small></button>
+        ${S.partner ? `<button class="btn" id="nt-partner">💞 Envoyer un test à ${esc(S.partner.display_name)}<small>Pour vérifier que son appareil reçoit bien</small></button>` : ""}
+      </div>
+      ${T.log.length ? `<div class="nt-log">${T.log.map((l) => `<div>${l}</div>`).join("")}</div>` : ""}
+      <p class="hint">Rien n'arrive ? Vérifie le mode « Ne pas déranger », la <a href="#notifications">nuit silencieuse</a>, et que le type choisi est activé. Sur iPhone, NousDeux doit être ouverte depuis l'écran d'accueil.</p>
+    </div>`;
+}
+function bindTestNotif(root) {
+  const T = S.ntest;
+  const log = (txt) => { T.log = [`<b>${hm(new Date())}</b> ${txt}`, ...T.log].slice(0, 5); render(); };
+  $("#nt-kind", root)?.addEventListener("change", (e) => (T.kind = e.target.value));
+  $("#nt-refresh", root)?.addEventListener("click", () => { T.diag = null; S.push.checked = false; render(); });
+  $("#nt-local", root)?.addEventListener("click", async () => {
+    const x = notifSample(T.kind);
+    if (api.demo) { showBanner({ ...x, kind: T.kind }); return log("📲 Bannière affichée (mode démo)."); }
+    if (!PUSH_OK || Notification.permission !== "granted") return log("⚠️ Autorise d'abord les notifications sur cet appareil (Notifications → Activer).");
+    try { const reg = await swReady(2500); reg.active?.postMessage({ preview: { title: x.title, body: x.body, kind: T.kind, page: NOTIF_PAGE[T.kind] || "accueil" } }); log("📲 Notification affichée sur cet appareil : regarde en haut de l'écran."); }
+    catch (e) { log("⚠️ " + esc(e.message || e)); }
+  });
+  $("#nt-server", root)?.addEventListener("click", async (e) => {
+    e.target.disabled = true;
+    try { await api.rpc("test_notification", { p_kind: T.kind }); log(`☁️ Envoyé par le serveur (« ${esc(NOTIF_LABEL[T.kind])} ») à tes appareils inscrits${S.push.subscribed || api.demo ? "" : " — attention, celui-ci n'est pas inscrit"}.`); setTimeout(() => { T.diag = null; render(); }, 4000); }
+    catch (err) { log("⚠️ " + esc(err.message || err)); }
+  });
+  $("#nt-partner", root)?.addEventListener("click", async (e) => {
+    e.target.disabled = true;
+    try { await api.rpc("test_notification_partner"); log(`💞 Test envoyé à ${esc(S.partner.display_name)}. Demande-lui si elle l'a bien reçu !`); setTimeout(() => { T.diag = null; render(); }, 4000); }
+    catch (err) { log("⚠️ " + esc(err.message || err)); }
+  });
+}
+
 function viewSettings() {
   const me = S.me;
   const topic = me.ntfy_topic || "";
@@ -2803,15 +2871,17 @@ function viewSettings() {
     <div class="card"><h2>🔔 Notifications</h2>
       <div class="hint">Choisis ce que tu veux recevoir (courses, petits mots, rappels…), active les notifications sur ce téléphone, nuit silencieuse.</div>
       <a class="btn" href="#notifications">Gérer mes notifications</a></div>
+    ${testNotifCard()}
     <div class="card"><h2>📲 Installer l'appli</h2>
       <div class="hint">${isIOS
         ? "Dans <b>Safari</b> : bouton Partager <b>⬆︎</b> → « Sur l'écran d'accueil »."
         : "Dans <b>Chrome</b> : menu <b>⋮</b> → « Ajouter à l'écran d'accueil » / « Installer l'application »."}</div>
       ${deferredInstall ? `<button class="btn" id="install">Installer maintenant</button>` : ""}</div>
     ${api.demo ? "" : `<button class="btn danger" id="logout">Se déconnecter</button>`}
-    <div class="hint" style="text-align:center;margin-top:20px">NousDeux · version 2.2 · mise à jour automatique</div>`;
+    <div class="hint" style="text-align:center;margin-top:20px">NousDeux · version 2.3 · mise à jour automatique</div>`;
   return {
     html, mount(root) {
+      bindTestNotif(root);
       $$("[data-theme]", root).forEach((b) => (b.onclick = () => { store.set(THEME_KEY, b.dataset.theme); applyTheme(b.dataset.theme); render(); toast(b.dataset.theme === "light" ? "☀️ Mode clair" : b.dataset.theme === "dark" ? "🌙 Mode sombre" : "🌗 Automatique"); }));
       let color = me.color;
       $$("[data-color]", root).forEach((b) => (b.onclick = () => { color = b.dataset.color; $$("[data-color]", root).forEach((x) => x.classList.toggle("on", x === b)); }));
@@ -2955,7 +3025,7 @@ window.NousDeux = { S, get api() { return api; } }; // pratique pour déboguer
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "2.2.0";
+const APP_VERSION = "2.3.0";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;
