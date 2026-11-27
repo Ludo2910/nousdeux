@@ -2348,7 +2348,7 @@ function viewCalendars() {
   if (link?.ics_url) {
     status = !link.synced_at ? `<div class="status wait">⏳ Lien enregistré, import en cours…</div>`
       : link.sync_error ? `<div class="status bad">⚠️ ${esc(link.sync_error)}<br><small>Dernier essai ${esc(ago(link.synced_at))}</small></div>`
-      : `<div class="status good">✅ ${link.event_count ?? 0} événement(s) importé(s) · ${esc(ago(link.synced_at))}<br><small>Mise à jour automatique toutes les 15 minutes.</small></div>`;
+      : `<div class="status good">✅ ${link.event_count ?? 0} événement(s) importé(s) · ${esc(ago(link.synced_at))}<br><small>Relu automatiquement chaque minute : tu reçois une notification quand un nouvel événement arrive.</small></div>`;
   }
 
   const install = `
@@ -2456,7 +2456,7 @@ function viewCalendars() {
     <div class="group-title">Questions fréquentes</div>
     <div class="card faq">
       <details><summary>Est-ce que ${esc(other)} voit mon agenda perso en entier ?</summary><p>Seulement les événements des 2 dernières semaines et des 6 prochains mois. Et si tu actives « Ne montrer que Occupé », juste des créneaux « Occupé » sans titre ni lieu.</p></details>
-      <details><summary>Je modifie un rendez-vous dans Google / iPhone, quand le voit-on dans NousDeux ?</summary><p>Dans les 15 minutes (ou tout de suite avec « Réimporter maintenant »).</p></details>
+      <details><summary>Je modifie un rendez-vous dans Google / iPhone, quand le voit-on dans NousDeux ?</summary><p>En général dans la minute : NousDeux relit ton agenda chaque minute et t'envoie une notification pour chaque nouvel événement. Google peut parfois mettre quelques minutes de plus à publier le changement.</p></details>
       <details><summary>Je modifie un événement dans NousDeux, quand le voit-on dans mon agenda ?</summary><p>${ios ? "L'iPhone actualise régulièrement de lui-même ; tu peux forcer en tirant la liste des calendriers vers le bas." : "Google décide seul du moment : en général quelques heures, parfois jusqu'à 24 h."} Les notifications NousDeux, elles, sont instantanées.</p></details>
       <details><summary>Comment arrêter ?</summary><p>① ${ios ? "Calendrier → Calendriers → ⓘ à côté de « NousDeux » → Supprimer le calendrier." : "Google Agenda (web) → ⚙️ Paramètres → « NousDeux » → Se désabonner."} ② Bouton « Déconnecter mon agenda » ci-dessus.</p></details>
       <details><summary>Mon lien a fuité, que faire ?</summary><p>${ios ? "Désactive puis réactive « Calendrier public » : l'iPhone crée un nouveau lien." : "Dans Google Agenda → Paramètres → ton agenda → « Réinitialiser » l'adresse secrète."} Colle ensuite le nouveau lien ici.</p></details>
@@ -2886,7 +2886,7 @@ function viewSettings() {
         : "Dans <b>Chrome</b> : menu <b>⋮</b> → « Ajouter à l'écran d'accueil » / « Installer l'application »."}</div>
       ${deferredInstall ? `<button class="btn" id="install">Installer maintenant</button>` : ""}</div>
     ${api.demo ? "" : `<button class="btn danger" id="logout">Se déconnecter</button>`}
-    <div class="hint" style="text-align:center;margin-top:20px">NousDeux · version 2.3 · mise à jour automatique</div>`;
+    <div class="hint" style="text-align:center;margin-top:20px">NousDeux · version 2.4 · mise à jour automatique</div>`;
   return {
     html, mount(root) {
       bindTestNotif(root);
@@ -3033,7 +3033,7 @@ window.NousDeux = { S, get api() { return api; } }; // pratique pour déboguer
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "2.3.1";
+const APP_VERSION = "2.4.0";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;

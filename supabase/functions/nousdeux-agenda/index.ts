@@ -12,7 +12,7 @@
 // =====================================================================
 import ICAL from "npm:ical.js@2.2.1";
 
-const VERSION = "2.2";
+const VERSION = "2.4";
 const TZ = "Europe/Paris";
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -287,14 +287,37 @@ async function syncOne(db, link) {
       ...x, household_id: link.household_id, profile_id: link.profile_id, shared: !!link.ics_shared,
       title: busy ? "Occupé" : x.title, location: busy ? null : x.location,
     }));
-    const del = await db.from("external_events").delete().eq("profile_id", link.profile_id);
-    if (del.error) throw new Error(del.error.message);
-    for (let i = 0; i < rows.length; i += 500) {
-      const ins = await db.from("external_events").insert(rows.slice(i, i + 500));
+    // v2.4 : on compare avec ce qui est déjà importé, pour n'ajouter que les nouveautés
+    // (c'est ce qui permet de notifier « nouvel événement » dans la minute)
+    const { data: old, error: oe } = await db.from("external_events")
+      .select("id, uid, start_at, end_at, all_day, title, location, shared").eq("profile_id", link.profile_id);
+    if (oe) throw new Error(oe.message);
+    const key = (r) => r.uid + "|" + new Date(r.start_at).getTime();
+    const oldBy = new Map(old.map((r) => [key(r), r]));
+    const t = (v) => (v ? new Date(v).getTime() : null);
+    const toInsert = [], toUpdate = [];
+    const kept = new Set();
+    for (const r of rows) {
+      const k = key(r), o = oldBy.get(k);
+      if (!o) { toInsert.push(r); continue; }
+      kept.add(o.id);
+      if (o.title !== r.title || (o.location || null) !== (r.location || null) || o.all_day !== r.all_day || t(o.end_at) !== t(r.end_at) || !!o.shared !== !!r.shared) toUpdate.push({ ...r, id: o.id });
+    }
+    const toDelete = old.filter((o) => !kept.has(o.id)).map((o) => o.id);
+    for (let i = 0; i < toDelete.length; i += 200) {
+      const d = await db.from("external_events").delete().in("id", toDelete.slice(i, i + 200));
+      if (d.error) throw new Error(d.error.message);
+    }
+    for (let i = 0; i < toUpdate.length; i += 500) {
+      const u = await db.from("external_events").upsert(toUpdate.slice(i, i + 500));
+      if (u.error) throw new Error(u.error.message);
+    }
+    for (let i = 0; i < toInsert.length; i += 500) {
+      const ins = await db.from("external_events").insert(toInsert.slice(i, i + 500));
       if (ins.error) throw new Error(ins.error.message);
     }
     await db.from("calendar_links").update({ synced_at: new Date().toISOString(), sync_error: null, event_count: rows.length }).eq("profile_id", link.profile_id);
-    return { profile: link.profile_id, ok: true, count: rows.length };
+    return { profile: link.profile_id, ok: true, count: rows.length, added: toInsert.length, updated: toUpdate.length, removed: toDelete.length };
   } catch (e) {
     await db.from("calendar_links").update({ synced_at: new Date().toISOString(), sync_error: String(e.message || e) }).eq("profile_id", link.profile_id);
     return { profile: link.profile_id, ok: false, error: String(e.message || e) };
