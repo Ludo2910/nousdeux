@@ -2291,22 +2291,31 @@ function viewPlanning() {
     const lanes = []; const pos = new Map();
     for (const b of bl) { let i = lanes.findIndex((end) => end <= b.start_min); if (i < 0) { i = lanes.length; lanes.push(0); } lanes[i] = b.end_min; pos.set(b.id, i); }
     const n = Math.max(1, lanes.length);
+    const laneBottom = []; // un créneau très court reste lisible : le suivant se décale juste en dessous
     return `<div class="pcol ${p.id === S.me.id ? "mine" : "theirs"}" data-col="${p.id}" style="height:${H}px">
       ${evs.map((e) => { const d0 = new Date(e.start_at), st = d0.getHours() * 60 + d0.getMinutes(), en = e.end_at ? new Date(e.end_at).getHours() * 60 + new Date(e.end_at).getMinutes() : st + 60;
         const top = (Math.max(st, h0 * 60) - h0 * 60) * PX, hh = Math.max(18, (Math.min(en, h1 * 60) - Math.max(st, h0 * 60)) * PX);
-        return en <= h0 * 60 || st >= h1 * 60 ? "" : `<div class="pevent" style="top:${top}px;height:${Math.max(14, (Math.min(en, h1 * 60) - Math.max(st, h0 * 60)) * PX)}px">${esc(e.title)}</div>`; }).join("")}
+        return en <= h0 * 60 || st >= h1 * 60 ? "" : `<div class="pevent" style="top:${top}px;height:${Math.max(16, (Math.min(en, h1 * 60) - Math.max(st, h0 * 60)) * PX)}px"><time>${minLabel(st)}</time> ${esc(e.title)}</div>`; }).join("")}
       ${bl.map((b) => { const [ic, , , color] = PLAN_KINDS[b.kind] || PLAN_KINDS.autre;
         const st = Math.max(b.start_min, h0 * 60), en = Math.min(b.end_min, h1 * 60); if (en <= st) return "";
-        const top = (st - h0 * 60) * PX, hh = (en - st) * PX, i = pos.get(b.id);
-        return `<div class="pblock ${b.away ? "" : "home"}" data-blk="${b.id}" style="top:${top}px;height:${hh - 2}px;left:${(i / n) * 100}%;width:calc(${100 / n}% - 3px);--c:${color}">
-          ${hh >= 13 ? `<b>${esc(b.label)}${hh < 30 ? ` <small>${minLabel(b.start_min)}–${minLabel(b.end_min)}</small>` : ""}</b>` : ""}${hh >= 30 ? `<small>${minLabel(b.start_min)}–${minLabel(b.end_min)}${b.weekdays ? " · chaque semaine" : ""}</small>` : ""}</div>`; }).join("")}
+        const i = pos.get(b.id), top = Math.max((st - h0 * 60) * PX, laneBottom[i] || 0);
+        const hh = Math.max(17, (en - h0 * 60) * PX - top); laneBottom[i] = top + hh;
+        return `<div class="pblock ${b.away ? "" : "home"} ${hh < 30 ? "thin" : ""}" data-blk="${b.id}" style="top:${top}px;height:${hh - 2}px;left:${(i / n) * 100}%;width:calc(${100 / n}% - 3px);--c:${color}">
+          <b><time>${minLabel(b.start_min)}</time> ${esc(b.label)}${hh < 30 ? ` <small>→ ${minLabel(b.end_min)}</small>` : ""}</b>${hh >= 30 ? `<small>→ ${minLabel(b.end_min)}${b.weekdays ? " · chaque semaine" : ""}</small>` : ""}</div>`; }).join("")}
     </div>`;
   };
   const html = head + `
     <div class="pdays">${week.map((d) => `<button data-pday="${ymd(d)}" class="${sameDay(d, day) ? "on" : ""} ${sameDay(d, new Date()) ? "today" : ""}"><small>${JOURS_COURTS[d.getDay()]}</small>${d.getDate()}</button>`).join("")}</div>
     <div class="pgrid-head"><button class="pzoom" id="p-zoom" aria-pressed="${S.planZoom}" title="${S.planZoom ? "Voir toute la journée" : "Agrandir"}">${S.planZoom ? "−" : "+"}</button>${people.map((p) => `<b style="color:${esc(p.color)}">${esc(p.id === S.me.id ? "Moi" : p.display_name)}</b>`).join("")}</div>
     <div class="pgrid" style="height:${H}px">
-      <div class="paxis">${Array.from({ length: h1 - h0 }, (_, i) => (60 * PX < 22 && (h0 + i) % 2) ? "" : `<span style="top:${i * 60 * PX}px">${h0 + i}h</span>`).join("")}</div>
+      ${(() => {
+        const marks = new Map();
+        for (const p of people) for (const b of dayBlocks(p.id, day)) for (const m of [b.start_min, b.end_min])
+          if (m > h0 * 60 && m < h1 * 60 && m % 60 && ![...marks.keys()].some((k) => Math.abs(k - m) * PX < 11)) marks.set(m, p.color);
+        const near = (m) => [...marks.keys()].some((k) => Math.abs(k - m) * PX < 12);
+        const hours = Array.from({ length: h1 - h0 }, (_, i) => h0 + i).filter((h) => !(60 * PX < 22 && h % 2) && !near(h * 60));
+        return `<div class="paxis">${hours.map((h) => `<span style="top:${(h - h0) * 60 * PX}px">${h}h</span>`).join("")}${[...marks].map(([m, c]) => `<span class="pmark" style="top:${(m - h0 * 60) * PX}px;color:${esc(c)}">${minLabel(m)}</span>`).join("")}</div>`;
+      })()}
       ${people.map(col).join("")}
       ${sameDay(day, new Date()) && nowM >= h0 * 60 && nowM < h1 * 60 ? `<div class="pnow" style="top:${(nowM - h0 * 60) * PX}px"></div>` : ""}
     </div>
@@ -3129,7 +3138,7 @@ window.NousDeux = { S, get api() { return api; } }; // pratique pour déboguer
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "3.0.1";
+const APP_VERSION = "3.0.2";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;

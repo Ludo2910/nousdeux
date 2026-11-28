@@ -676,3 +676,8 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
 .pevent { font-size: 11px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .psum { margin-top: 4px; }
 .pgrid { margin-bottom: 14px; }
+/* v3.0.2 — heures dans les cases */
+.pblock b time, .pevent time { font-variant-numeric: tabular-nums; font-weight: 800; margin-right: 2px; }
+.pblock.thin { padding-top: 1px; padding-bottom: 0; }
+.pblock.thin b { line-height: 15px; }
+.paxis .pmark { font-weight: 700; font-size: 10px; letter-spacing: -.2px; font-variant-numeric: tabular-nums; }
