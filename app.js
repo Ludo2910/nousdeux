@@ -369,6 +369,9 @@ function makeDemoBackend() {
       if (t === "profiles") emit("profiles");
     },
     async remove(t, ids) { const set = new Set([].concat(ids)); db[t] = db[t].filter((x) => !set.has(x.id)); save(); emit(t); },
+    async uploadPhoto(blob) { return await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(blob); }); },
+    async photoUrls(paths) { return Object.fromEntries(paths.map((p) => [p, p])); },
+    async removePhoto() {},
     async rpc(fn, args) {
       if (fn === "nudge_task") {
         const tk = db.tasks.find((x) => x.id === args.p_task);
@@ -445,6 +448,18 @@ async function makeSupabaseBackend() {
     async update(t, id, patch) { chk(await sb.from(t).update(patch).eq("id", id)); },
     async remove(t, ids) { chk(await sb.from(t).delete().in("id", [].concat(ids))); },
     async rpc(fn, args) { chk(await sb.rpc(fn, args || {})); },
+    // v3.5 : photos (classeur privé « nousdeux », un dossier par foyer)
+    async uploadPhoto(blob) {
+      const path = `${hh}/${crypto.randomUUID()}.jpg`;
+      chk(await sb.storage.from("nousdeux").upload(path, blob, { contentType: "image/jpeg", upsert: false }));
+      return path;
+    },
+    async photoUrls(paths) {
+      const { data, error } = await sb.storage.from("nousdeux").createSignedUrls(paths, 6 * 3600);
+      if (error) throw error;
+      return Object.fromEntries((data || []).filter((x) => x.signedUrl).map((x) => [x.path, x.signedUrl]));
+    },
+    async removePhoto(path) { await sb.storage.from("nousdeux").remove([path]); },
     functionUrl: CFG.supabaseUrl.replace(/\/+$/, "") + "/functions/v1/" + FN_NAME,
     async pingConnector() {
       try {
@@ -625,6 +640,8 @@ const SVG = {
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   chev: '<path d="M9 6l6 6-6 6"/>',
   send: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+  image: '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="M20.5 16l-5-5-8 8"/>',
+  down: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
 };
 const icon = (n, size = 22, w = 1.9) => `<svg class="ico" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SVG[n] || ""}</svg>`;
 const ROUTE_ICON = { enfants: "kid", accueil: "home", agenda: "cal", taches: "check", courses: "cart", plus: "dots", mots: "note", moments: "heart", maison: "house", coffre: "folder", raccourcis: "phone", listes: "list", notifications: "bell", activite: "pulse", recherche: "search", sauvegarde: "save", reglages: "gear", agendas: "cal", planning: "clock" };
@@ -646,6 +663,53 @@ function pickPhoto() {
     };
     inp.click();
   });
+}
+// v3.5 : image pour le chat (1600 px max, JPEG) → Blob
+function pickImage(max = 1600) {
+  return new Promise((resolve) => {
+    const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*";
+    inp.style.display = "none"; document.body.appendChild(inp);
+    inp.onchange = () => {
+      const f = inp.files?.[0]; inp.remove(); if (!f) return resolve(null);
+      const url = URL.createObjectURL(f), img = new Image();
+      img.onload = () => {
+        const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+        const c = document.createElement("canvas"); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+        c.toBlob((b) => resolve(b ? { blob: b, preview: c.toDataURL("image/jpeg", 0.5) } : null), "image/jpeg", 0.82);
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); toast("Cette image n'a pas pu être lue"); resolve(null); };
+      img.src = url;
+    };
+    inp.click();
+  });
+}
+// adresses temporaires des photos (valables 6 h)
+const PHOTO_URL = new Map();
+async function loadPhotos(root) {
+  const imgs = $$("img[data-photo]", root);
+  const need = [...new Set(imgs.map((i) => i.dataset.photo).filter((p) => !PHOTO_URL.has(p)))];
+  if (need.length) { try { Object.entries(await api.photoUrls(need)).forEach(([p, u]) => PHOTO_URL.set(p, u)); } catch (e) { console.warn(e); } }
+  imgs.forEach((i) => { const u = PHOTO_URL.get(i.dataset.photo); if (u && i.src !== u) i.src = u; });
+}
+function photoViewer(path) {
+  const url = PHOTO_URL.get(path); if (!url) return;
+  const v = document.createElement("div"); v.className = "pviewer";
+  v.innerHTML = `<img src="${esc(url)}" alt=""><div class="pv-bar"><button class="pv-btn" id="pv-save">${icon("down", 18, 2.2)} Enregistrer sur le téléphone</button><button class="pv-btn" id="pv-close">Fermer</button></div>`;
+  document.body.appendChild(v);
+  const close = () => v.remove();
+  v.onclick = (e) => { if (e.target === v) close(); };
+  $("#pv-close", v).onclick = close;
+  $("#pv-save", v).onclick = async () => {
+    try {
+      const blob = await (await fetch(url)).blob();
+      const name = `NousDeux-${new Date().toISOString().slice(0, 10)}-${path.split("/").pop().slice(0, 8)}.jpg`;
+      const file = new File([blob], name, { type: "image/jpeg" });
+      if (navigator.canShare?.({ files: [file] }) && /Android|iPhone|iPad/i.test(navigator.userAgent)) { await navigator.share({ files: [file] }); return; }
+      const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      toast("Photo enregistrée dans tes téléchargements");
+    } catch (e) { if (e?.name !== "AbortError") toast("Impossible d'enregistrer la photo"); }
+  };
 }
 const kidAv = (k, big = false) => k.photo ? `<img class="kav${big ? " big" : ""}" src="${esc(k.photo)}" alt="${esc(k.name)}">` : `<span class="kav${big ? " big" : ""}" style="background:${esc(k.color)}">${esc(k.emoji)}</span>`;
 const initial = (p) => esc((p?.display_name || "?").trim().charAt(0).toUpperCase());
@@ -1790,6 +1854,7 @@ function viewNotes() {
   const notes = [...(S.love_notes || [])].sort((a, b) => a.created_at.localeCompare(b.created_at)).slice(-60);
   const quick = ["Je t'aime", "Bonne journée", "Pense au pain", "Je rentre tard", "Merci", "Tu me manques"];
   const other = S.partner?.display_name || "l'autre";
+  const photos = [...(S.love_notes || [])].filter((n) => n.photo && !(n.hidden && n.from_id !== S.me.id && !S.revealedNotes.has(n.id))).sort((a, b) => b.created_at.localeCompare(a.created_at));
   let lastDay = "";
   const fmtT = new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit" });
   const bubbles = notes.map((n) => {
@@ -1801,17 +1866,19 @@ function viewNotes() {
     const locked = n.hidden && !mine && !S.revealedNotes.has(n.id);
     const body = locked
       ? `<div class="bubble them secret"><div class="sl">${icon("lock", 17, 2)} Mot secret</div><div class="blur"></div><button class="reveal" data-reveal="${n.id}">Découvrir</button></div>`
-      : `<div class="bubble ${mine ? "me" : "them"} ${!mine && !n.read_at ? "new" : ""}">${esc(n.body)}</div>`;
+      : `${n.photo ? `<button class="chat-ph ${mine ? "me" : "them"}" data-view="${esc(n.photo)}"><img data-photo="${esc(n.photo)}" alt="Photo" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></button>` : ""}${n.body ? `<div class="bubble ${mine ? "me" : "them"} ${!mine && !n.read_at ? "new" : ""}">${esc(n.body)}</div>` : ""}`;
     return `${stamp}<div class="msg ${mine ? "me" : "them"}" data-note="${n.id}">${body}
       <div class="msg-meta">${esc(fmtT.format(d))}${n.hidden ? ` · ${icon("lock", 12, 2.2)} secret` : ""}${mine && n.read_at ? " · Lu" : ""}${n.hidden && !mine && !locked ? ` · <button class="rehide" data-hide="${n.id}">recacher</button>` : ""}
       <button class="x" data-del="${n.id}" aria-label="Effacer ce mot">Effacer</button></div></div>`;
   }).join("");
   return {
-    html: `<div class="chat-head"><a class="back-btn" href="#plus" aria-label="Retour">${icon("chev", 22, 2.2)}</a>${S.partner ? avatar(S.partner, 36) : ""}<div><b>${esc(other)}</b><small>Petits mots · une notification part à chaque mot</small></div></div>
-      <div class="chat">${bubbles || `<div class="empty">Aucun petit mot pour l'instant. Lance-toi !</div>`}</div>
-      <div class="chat-compose">
+    html: `<div class="chat-head"><a class="back-btn" href="#plus" aria-label="Retour">${icon("chev", 22, 2.2)}</a>${S.partner ? avatar(S.partner, 36) : ""}<div><b>${esc(other)}</b><small>Petits mots · une notification part à chaque mot</small></div>${photos.length ? `<button class="icon-btn ph-tab ${S.notesPhotos ? "on" : ""}" id="ph-tab" aria-label="Nos photos" title="Nos photos">${icon("image", 20, 2)}</button>` : ""}</div>
+      ${S.notesPhotos ? `<div class="ph-grid-head"><b>Nos photos</b> · ${photos.length}<button class="link" id="ph-back">Retour au fil</button></div><div class="ph-grid">${photos.map((n) => `<button data-view="${esc(n.photo)}"><img data-photo="${esc(n.photo)}" alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></button>`).join("")}</div>` : `<div class="chat">${bubbles || `<div class="empty">Aucun petit mot pour l'instant. Lance-toi !</div>`}</div>`}
+      <div class="chat-compose" ${S.notesPhotos ? "hidden" : ""}>
         <div class="suggest">${quick.map((q) => `<button data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div>
+        ${S.notePhoto ? `<div class="ph-pending"><img src="${S.notePhoto.preview}" alt=""><span>Photo prête à partir</span><button id="ph-x" aria-label="Retirer la photo">✕</button></div>` : ""}
         <div class="bar2">
+          <button class="round" id="ph-add" aria-label="Ajouter une photo" title="Ajouter une photo">${icon("image", 18, 2)}</button>
           <button class="round ${S.noteSecret ? "on" : ""}" id="secret" aria-pressed="${!!S.noteSecret}" aria-label="Mot secret" title="Mot secret : la notification ne montrera pas le texte">${icon("lock", 18, 2)}</button>
           <textarea id="note" rows="1" maxlength="500" placeholder="${S.noteSecret ? "Mot secret pour " : "Petit mot pour "}${esc(other)}…"></textarea>
           <button class="round send" id="send" aria-label="Envoyer">${icon("send", 18, 2.6)}</button>
@@ -1823,16 +1890,30 @@ function viewNotes() {
       if (S.noteDraft) ta.value = S.noteDraft;
       const grow = () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 120) + "px"; };
       ta.addEventListener("input", () => { S.noteDraft = ta.value; grow(); }); grow();
-      const chat = $(".chat", root); chat.scrollTop = chat.scrollHeight;
-      requestAnimationFrame(() => window.scrollTo(0, document.body.scrollHeight));
+      const chat = $(".chat", root); if (chat) { chat.scrollTop = chat.scrollHeight; requestAnimationFrame(() => window.scrollTo(0, document.body.scrollHeight)); }
       $$("[data-q]", root).forEach((b) => (b.onclick = () => { ta.value = (ta.value ? ta.value + " " : "") + b.dataset.q; S.noteDraft = ta.value; grow(); ta.focus(); }));
       $("#send", root).onclick = async () => {
-        const body = ta.value.trim(); if (!body) return toast("Écris d'abord ton petit mot");
-        ta.value = ""; S.noteDraft = "";
+        const body = ta.value.trim(), ph = S.notePhoto;
+        if (!body && !ph) return toast("Écris d'abord ton petit mot");
         const hidden = !!S.noteSecret;
         const color = NOTE_COLORS[0];
-        await safe(() => api.insert("love_notes", { household_id: S.household.id, from_id: S.me.id, body, color, hidden }), api.demo ? null : hidden ? "Mot secret envoyé" : "Envoyé");
+        let photo = null;
+        if (ph) {
+          if (!navigator.onLine && !api.demo) return toast("Il faut du réseau pour envoyer une photo");
+          const btn = $("#send", root); btn.disabled = true; toast("📷 Envoi de la photo…", "", 4000);
+          try { photo = await api.uploadPhoto(ph.blob); } catch (e) { btn.disabled = false; return toast("La photo n'est pas partie : " + (e.message || "erreur"), "err", 4000); }
+          PHOTO_URL.set(photo, ph.preview); S.notePhoto = null;
+        }
+        ta.value = ""; S.noteDraft = "";
+        await safe(() => api.insert("love_notes", { household_id: S.household.id, from_id: S.me.id, body, color, hidden, ...(photo ? { photo } : {}) }), api.demo ? null : photo ? "📷 Photo envoyée" : hidden ? "Mot secret envoyé" : "Envoyé");
+        if (photo) render();
       };
+      $("#ph-add", root).onclick = async () => { const p = await pickImage(); if (p) { S.notePhoto = p; render(); } };
+      $("#ph-x", root)?.addEventListener("click", () => { S.notePhoto = null; render(); });
+      $("#ph-tab", root)?.addEventListener("click", () => { S.notesPhotos = !S.notesPhotos; render(); });
+      $("#ph-back", root)?.addEventListener("click", () => { S.notesPhotos = false; render(); });
+      $$("[data-view]", root).forEach((b) => (b.onclick = () => photoViewer(b.dataset.view)));
+      loadPhotos(root).then(() => { if (!S.notesPhotos) { const c = $(".chat", root); if (c) c.scrollTop = c.scrollHeight; window.scrollTo(0, document.body.scrollHeight); } });
       $("#secret", root).onclick = (e) => {
         S.noteSecret = !S.noteSecret;
         const b = e.currentTarget; b.classList.toggle("on", S.noteSecret); b.setAttribute("aria-pressed", S.noteSecret);
@@ -1847,7 +1928,12 @@ function viewNotes() {
         setTimeout(() => { if (S.revealedNotes.delete(n.id) && route() === "mots") render(); }, 120000);
       }));
       $$("[data-hide]", root).forEach((b) => (b.onclick = () => { S.revealedNotes.delete(b.dataset.hide); render(); }));
-      $$("[data-del]", root).forEach((b) => (b.onclick = () => { if (confirm("Effacer ce petit mot ?")) safe(() => api.remove("love_notes", b.dataset.del)); }));
+      $$("[data-del]", root).forEach((b) => (b.onclick = async () => {
+        const n = S.love_notes.find((x) => x.id === b.dataset.del);
+        if (!confirm(n?.photo ? "Effacer ce message et sa photo ?" : "Effacer ce petit mot ?")) return;
+        await safe(() => api.remove("love_notes", b.dataset.del));
+        if (n?.photo && n.from_id === S.me.id) api.removePhoto(n.photo).catch(() => {});
+      }));
       const unread = (S.love_notes || []).filter((n) => n.from_id !== S.me.id && !n.read_at && !n.hidden);
       if (unread.length) setTimeout(() => unread.forEach((n) => api.update("love_notes", n.id, { read_at: new Date().toISOString() }).catch(() => {})), 1500);
     },
@@ -3733,7 +3819,7 @@ window.NousDeux = { S, get api() { return api; } }; // pratique pour déboguer
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "3.4.0";
+const APP_VERSION = "3.5.0";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;

@@ -768,3 +768,24 @@ img.kav.big { width: 60px; height: 60px; }
 .photo-row { display: flex; align-items: center; gap: 14px; margin: 4px 0 8px; }
 .photo-row > div { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .photo-row .btn { margin: 0; }
+/* v3.5 — photos dans les petits mots */
+.chat-ph { display: block; border: 0; padding: 0; background: none; border-radius: 18px; overflow: hidden; max-width: 72%; margin-bottom: 3px; cursor: zoom-in; }
+.msg.me .chat-ph { margin-left: auto; }
+.chat-ph img { display: block; width: 100%; max-width: 260px; min-width: 120px; min-height: 90px; max-height: 340px; object-fit: cover; background: var(--line); }
+.ph-pending { display: flex; align-items: center; gap: 10px; background: var(--card); border-radius: 14px; padding: 6px 8px; margin-bottom: 6px; font-size: 13px; color: var(--muted); }
+.ph-pending img { width: 44px; height: 44px; object-fit: cover; border-radius: 10px; }
+.ph-pending button { margin-left: auto; border: 0; background: none; color: var(--muted); font-size: 16px; padding: 4px 8px; }
+.chat-head .ph-tab { margin-left: auto; }
+.chat-head .ph-tab.on { color: #fff; background: var(--accent); }
+.ph-grid-head { display: flex; align-items: baseline; gap: 6px; margin: 8px 2px; color: var(--muted); }
+.ph-grid-head b { color: var(--text); }
+.ph-grid-head .link { margin-left: auto; }
+.ph-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; border-radius: 14px; overflow: hidden; margin-bottom: 90px; }
+.ph-grid button { border: 0; padding: 0; background: var(--line); aspect-ratio: 1; cursor: zoom-in; }
+.ph-grid img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pviewer { position: fixed; inset: 0; z-index: 1000; background: rgba(0,0,0,.92); display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 16px; padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+.pviewer img { max-width: 100%; max-height: calc(100% - 70px); object-fit: contain; border-radius: 8px; }
+.pv-bar { display: flex; gap: 10px; margin-top: 14px; }
+.pv-btn { display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 99px; padding: 10px 16px; font: inherit; font-weight: 600; background: #fff; color: #000; }
+.pv-btn + .pv-btn { background: rgba(255,255,255,.16); color: #fff; }
+.chat-compose[hidden] { display: none !important; }
