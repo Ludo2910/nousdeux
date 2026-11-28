@@ -465,6 +465,32 @@ function scheduleReload(table) {
 /* ------------------------------------------------------------------ */
 /* Toasts & feuilles                                                   */
 /* ------------------------------------------------------------------ */
+// Invitation : le lien partagé contient ?code=ABC123 → pré-rempli à l'inscription
+const INVITE = (() => {
+  try {
+    const c = (new URLSearchParams(location.search).get("code") || "").trim().toUpperCase().slice(0, 6);
+    if (c) localStorage.setItem("nd-invite", c);
+    return c || localStorage.getItem("nd-invite") || "";
+  } catch { return ""; }
+})();
+async function shareInvite() {
+  const code = S.household?.invite_code || "";
+  const url = location.origin + location.pathname + (code ? `?code=${encodeURIComponent(code)}` : "");
+  const moi = S.me?.display_name || "";
+  const text = `${moi ? moi + " t'invite sur" : "Rejoins-moi sur"} NousDeux, notre appli pour s'organiser à deux 💞
+
+Pour l'installer :
+• iPhone : ouvre le lien dans Safari, touche Partager (le carré avec la flèche) puis « Sur l'écran d'accueil ».
+• Android : ouvre le lien dans Chrome, puis « Installer l'application ».
+
+Ensuite ouvre NousDeux, crée ton compte et choisis « J'ai un code »${code ? ` : le code ${code} sera déjà rempli` : ""}.`;
+  if (navigator.share) {
+    try { await navigator.share({ title: "NousDeux", text, url }); return; } catch (e) { if (e && e.name === "AbortError") return; }
+  }
+  try { await navigator.clipboard.writeText(text + "\n\n" + url); toast("Lien et explications copiés : colle-les dans un message"); }
+  catch { prompt("Copie ce lien et envoie-le :", url); }
+}
+
 function toast(msg, kind = "", ms = 2400) {
   const el = document.createElement("div");
   el.className = "toast " + kind; el.textContent = msg;
@@ -748,12 +774,13 @@ function viewHome() {
       <div class="top-actions"><a class="icon-btn" href="#recherche" title="Rechercher" aria-label="Rechercher">${icon("search", 20)}</a><button class="icon-btn" id="customize" title="Personnaliser l'accueil" aria-label="Personnaliser l'accueil">${icon("edit", 20)}</button></div></div>
     ${blockPushInvite()}
     <div class="home-grid">${body || `<div class="card"><div class="empty">Ton accueil est vide. Touche le crayon pour choisir ce que tu veux voir.</div></div>`}</div>
-    ${!S.partner ? `<div class="card"><h2>💌 Invite ton/ta partenaire</h2><div class="hint">Donne-lui ce code pour rejoindre votre foyer :</div><div class="code" style="margin-top:8px">${esc(S.household?.invite_code || "")}</div></div>` : ""}`;
+    ${!S.partner ? `<div class="card"><h2>💌 Invite ton/ta partenaire</h2><div class="hint">Envoie-lui le lien : il contient tout pour installer l'appli et rejoindre votre foyer.</div><div class="code" style="margin-top:8px">${esc(S.household?.invite_code || "")}</div><button class="btn" id="home-share" style="margin-top:10px">Envoyer le lien d'installation</button></div>` : ""}`;
   return {
     html, mount(root) {
       bindRows(root);
       bindPushCard(root);
       $("#customize", root).onclick = homeSheet;
+      $("#home-share", root)?.addEventListener("click", shareInvite);
       bindQuickAdd(root);
       bindQuickMsgs(root);
       $$("[data-cd]", root).forEach((b) => (b.onclick = () => eventSheet(S.events.find((e) => e.id === b.dataset.cd))));
@@ -2977,7 +3004,7 @@ function viewSettings() {
       ${S.members.map((m) => `<div class="row"><span class="dot" style="background:${esc(m.color)}"></span><div class="main"><div class="title">${esc(m.display_name)}${m.id === me.id ? " (moi)" : ""}</div></div></div>`).join("")}
       ${!S.partner ? `<div class="hint" style="margin-top:8px">Code d'invitation à donner à ton/ta partenaire :</div>` : `<div class="hint" style="margin-top:8px">Code du foyer :</div>`}
       <div class="code" style="margin-top:6px">${esc(S.household?.invite_code || "")}</div>
-      ${navigator.share && !S.partner ? `<button class="btn ghost" id="share">Partager l'invitation</button>` : ""}</div>
+      <button class="btn ${S.partner ? "ghost" : ""}" id="share" style="margin-top:10px">${S.partner ? "Partager le lien de l'appli" : "Envoyer le lien d'installation"}</button></div>
     <div class="card"><h2>📅 Google Agenda & Calendrier Apple</h2>
       <div class="hint">Retrouve NousDeux dans l'agenda de ton téléphone, et affiche ton agenda perso dans NousDeux. Tuto pas à pas, Android et iPhone.</div>
       <a class="btn" href="#agendas">Connecter mes agendas</a></div>
@@ -3003,7 +3030,7 @@ function viewSettings() {
         await safe(() => api.updateProfile({ display_name, color }), "Profil enregistré");
         S.me = { ...S.me, display_name, color }; S.members = S.members.map((m) => (m.id === me.id ? S.me : m)); render();
       };
-      $("#share", root)?.addEventListener("click", () => navigator.share({ title: "NousDeux", text: `Rejoins notre foyer sur NousDeux avec le code ${S.household.invite_code}`, url: location.href.split("#")[0] }).catch(() => {}));
+      $("#share", root)?.addEventListener("click", shareInvite);
       $("#install", root)?.addEventListener("click", async () => { deferredInstall.prompt(); deferredInstall = null; });
       $("#logout", root)?.addEventListener("click", async () => { if (confirm("Se déconnecter ?")) { await api.signOut(); store.del(CACHE); location.hash = ""; boot(); } });
       $("#switch", root)?.addEventListener("click", async () => { api.switchUser(); await start(); toast(`Tu es maintenant ${S.me.display_name}`); });
@@ -3018,7 +3045,7 @@ function viewSettings() {
 /* ------------------------------------------------------------------ */
 function authScreen(mode = "login", info = "") {
   $("#app").innerHTML = `<div class="auth">
-    <div class="logo"><img src="${asset("icons/icon-192.png")}" alt="NousDeux" width="88" height="88"></div><h1>Nous<span style="color:#8f5cf6">Deux</span></h1><p class="c">Notre organisation à deux</p>
+    <div class="logo"><img src="${asset("icons/icon-192.png")}" alt="NousDeux" width="88" height="88"></div><h1>Nous<span style="color:#8f5cf6">Deux</span></h1><p class="c">${INVITE ? "Tu as été invité(e) ! Crée ton compte pour rejoindre le foyer." : "Notre organisation à deux"}</p>
     <div class="card">
       <div class="chips"><button data-m="login" class="${mode === "login" ? "on" : ""}">Se connecter</button><button data-m="signup" class="${mode === "signup" ? "on" : ""}">Créer un compte</button></div>
       <form id="f">
@@ -3049,7 +3076,7 @@ function authScreen(mode = "login", info = "") {
 }
 
 function onboardingScreen() {
-  let mode = "create", color = COLORS[0];
+  let mode = INVITE ? "join" : "create", color = COLORS[0];
   const draw = () => {
     $("#app").innerHTML = `<div class="auth">
       <div class="logo">🏡</div><h1>Bienvenue !</h1><p class="c">Dernière étape : votre foyer</p>
@@ -3060,7 +3087,7 @@ function onboardingScreen() {
           <label class="f">Ma couleur</label><div class="colors">${COLORS.map((c) => `<button type="button" data-color="${c}" class="${c === color ? "on" : ""}" style="background:${c}"></button>`).join("")}</div>
           ${mode === "create"
             ? `<label class="f">Nom du foyer</label><input name="hh" placeholder="Ex : Chez nous">`
-            : `<label class="f">Code d'invitation (6 caractères)</label><input name="code" required maxlength="6" style="text-transform:uppercase;letter-spacing:.2em" placeholder="ABC123">`}
+            : `<label class="f">Code d'invitation (6 caractères)</label><input name="code" required maxlength="6" value="${esc(INVITE)}" style="text-transform:uppercase;letter-spacing:.2em" placeholder="ABC123">`}
           <button class="btn" type="submit">${mode === "create" ? "Créer notre foyer" : "Rejoindre le foyer"}</button>
           <div class="err" id="err"></div>
         </form>
@@ -3108,7 +3135,7 @@ async function boot() {
       if (!api.demo) api.sb.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_OUT") authScreen(); });
     }
     const session = await api.session();
-    if (!session) return authScreen();
+    if (!session) return authScreen(INVITE ? "signup" : "login");
     const prof = await api.profile();
     if (!prof || !prof.household_id) return onboardingScreen();
     await start();
@@ -3138,7 +3165,7 @@ window.NousDeux = { S, get api() { return api; } }; // pratique pour déboguer
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "3.0.2";
+const APP_VERSION = "3.0.3";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;
