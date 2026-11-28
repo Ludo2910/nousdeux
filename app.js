@@ -9,7 +9,7 @@ const CFG = window.NOUSDEUX_CONFIG || {};
 const DEMO = !(CFG.supabaseUrl && CFG.supabaseKey);
 const BOTH_COLOR = "#9b6bff";
 const COLORS = ["#4f7cff", "#ff5f8f", "#2fb67c", "#ff9f1c", "#9b6bff", "#00b5d8", "#e5484d", "#6b7086"];
-const TABLES = ["events", "tasks", "shopping_lists", "shopping_items", "external_events", "vault_items", "wishes", "special_dates", "love_notes", "checklists", "checklist_items", "activity", "schedule_blocks", "shopping_favorites", "children", "child_care", "child_log", "child_contacts", "health_items", "health_docs"];
+const TABLES = ["events", "tasks", "shopping_lists", "shopping_items", "external_events", "vault_items", "wishes", "special_dates", "love_notes", "checklists", "checklist_items", "activity", "schedule_blocks", "shopping_favorites", "children", "child_care", "child_log", "child_contacts", "health_items", "health_docs", "recipes"];
 const FN_NAME = "nousdeux-agenda";
 
 /* ------------------------------------------------------------------ */
@@ -297,6 +297,7 @@ function makeDemoBackend() {
     db.child_contacts = [{ id: uid(), household_id: H, child_id: null, name: "Crèche Les Lutins", role: "Crèche", phone: "02 99 11 22 33", can_pickup: false, notes: "Ouverte 7h30–18h30" }, { id: uid(), household_id: H, child_id: null, name: "Mamie Annie", role: "Grand-mère", phone: "06 12 34 56 78", can_pickup: true, notes: null }];
   }
   db.health_items ||= []; db.health_docs ||= [];
+  db.recipes ||= [{ id: uid(), household_id: H, title: "Crêpes du dimanche", category: "dessert", photos: [], servings: 4, prep_min: 10, cook_min: 20, ingredients: "250 g de farine\n4 œufs\n50 cl de lait\n1 pincée de sel\n2 c. à soupe de sucre\n50 g de beurre fondu", steps: "Mettre la farine dans un saladier, creuser un puits\nAjouter les œufs, mélanger puis verser le lait petit à petit\nAjouter le sucre, le sel et le beurre fondu\nLaisser reposer 1 h\nCuire dans une poêle bien chaude", notes: "Un peu de fleur d'oranger, c'est encore meilleur", source_url: null, favorite: true, created_by: B }];
   if (!db.shopping_favorites) db.shopping_favorites = [
     { id: uid(), household_id: H, name: "Courses de la semaine", icon: "🛒", items: ["Lait", "Œufs", "2 Baguettes", "Yaourts", "Bananes", "Tomates", "Café", "Papier toilette"], position: 0 },
     { id: uid(), household_id: H, name: "Apéro", icon: "🍷", items: ["Chips", "Olives", "Saucisson", "Bière", "Houmous"], position: 1 },
@@ -530,7 +531,7 @@ const personColor = (id) => (id == null ? BOTH_COLOR : S.members.find((m) => m.i
 const isMine = (id) => id == null || id === S.me?.id;
 
 async function loadAll() {
-  const [members, ...rows] = await Promise.all([api.members(), ...TABLES.map((t) => api.list(t).catch((e) => (["shopping_favorites", "children", "child_care", "child_log", "child_contacts", "health_items", "health_docs"].includes(t) ? [] : Promise.reject(e))))]);
+  const [members, ...rows] = await Promise.all([api.members(), ...TABLES.map((t) => api.list(t).catch((e) => (["shopping_favorites", "children", "child_care", "child_log", "child_contacts", "health_items", "health_docs", "recipes"].includes(t) ? [] : Promise.reject(e))))]);
   S.members = members;
   S.me = members.find((m) => m.id === S.me.id) || S.me;
   S.partner = members.find((m) => m.id !== S.me.id) || null;
@@ -629,6 +630,7 @@ const SVG = {
   check: '<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="M8 12.5l3 3 5-6"/>',
   dots: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  book: '<path d="M5 4.5h9a3 3 0 0 1 3 3V20H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h9"/><path d="M9 8h5"/>',
   health: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/><path d="M8.5 11.5h2l1-2 1.5 4 1-2h1.5"/>',
   kid: '<circle cx="12" cy="8" r="3.2"/><path d="M6.5 20c.6-3.6 2.8-5.6 5.5-5.6s4.9 2 5.5 5.6"/><path d="M10.4 6.2c.6-.9 1.6-1.4 2.6-1.1"/>',
   note: '<path d="M4 5h16v11H9l-5 4z"/>',
@@ -652,7 +654,7 @@ const SVG = {
   down: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
 };
 const icon = (n, size = 22, w = 1.9) => `<svg class="ico" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SVG[n] || ""}</svg>`;
-const ROUTE_ICON = { sante: "health", enfants: "kid", accueil: "home", agenda: "cal", taches: "check", courses: "cart", plus: "dots", mots: "note", moments: "heart", maison: "house", coffre: "folder", raccourcis: "phone", listes: "list", notifications: "bell", activite: "pulse", recherche: "search", sauvegarde: "save", reglages: "gear", agendas: "cal", planning: "clock" };
+const ROUTE_ICON = { recettes: "book", sante: "health", enfants: "kid", accueil: "home", agenda: "cal", taches: "check", courses: "cart", plus: "dots", mots: "note", moments: "heart", maison: "house", coffre: "folder", raccourcis: "phone", listes: "list", notifications: "bell", activite: "pulse", recherche: "search", sauvegarde: "save", reglages: "gear", agendas: "cal", planning: "clock" };
 // v3.4 : photo choisie → petite image carrée (160 px, JPEG ≈ 10 Ko), recadrée au centre
 function pickPhoto() {
   return new Promise((resolve) => {
@@ -728,8 +730,8 @@ const ROUTES = {
   agenda: { icon: "📅", label: "Agenda", view: viewAgenda },
   courses: { icon: "🛒", label: "Courses", view: viewShopping },
   taches: { icon: "✅", label: "Tâches", view: viewTasks },
+  mots: { icon: "💌", label: "Messages", view: viewNotes },
   plus: { icon: "☰", label: "Plus", view: viewPlus },
-  mots: { icon: "💌", label: "Petits mots", view: viewNotes, hidden: true, parent: "plus" },
   moments: { icon: "💞", label: "Moments", view: viewMoments, hidden: true, parent: "plus" },
   maison: { icon: "🏠", label: "Maison", view: viewHouse, hidden: true, parent: "plus" },
   coffre: { icon: "🗂️", label: "Coffre", view: viewVault, hidden: true, parent: "plus" },
@@ -744,10 +746,11 @@ const ROUTES = {
   planning: { icon: "🕒", label: "Planning", view: viewPlanning, hidden: true, parent: "agenda" },
   enfants: { icon: "👶", label: "Enfants", view: viewKids, hidden: true, parent: "plus" },
   sante: { icon: "🩺", label: "Santé", view: viewHealth, hidden: true, parent: "plus" },
+  recettes: { icon: "📖", label: "Recettes", view: viewRecipes, hidden: true, parent: "plus" },
 };
 const route = () => (ROUTES[location.hash.slice(1)] ? location.hash.slice(1) : "accueil");
 // Pages affichées en plus dans la barre latérale sur ordinateur
-const SIDE_EXTRA = ["planning", "enfants", "sante", "mots", "moments", "maison", "listes", "coffre", "notifications", "reglages"];
+const SIDE_EXTRA = ["planning", "enfants", "sante", "recettes", "moments", "maison", "listes", "coffre", "notifications", "reglages"];
 
 // v3 : retire l'emoji placé au début des titres (h1, h2, h3, intertitres)
 const EMOJI_LEAD = /^(?:\s|\p{Extended_Pictographic}|\u{FE0F}|\u{200D}|[\u{1F1E6}-\u{1F1FF}])+/u;
@@ -766,7 +769,7 @@ function render() {
     ${api.demo ? `<div class="demo-banner">Mode démo — vous êtes <b>${esc(S.me.display_name)}</b> · <a href="#reglages" style="color:inherit">changer</a></div>` : ""}
     <main class="screen">${html}</main>
     ${fab ? `<button class="fab" id="fab" aria-label="Ajouter">+</button>` : ""}
-    <nav class="bottom"><div class="side-brand"><span class="avatars">${avatar(S.me, 26)}${S.partner ? avatar(S.partner, 26) : ""}</span><b>NousDeux</b></div>${Object.entries(ROUTES).filter(([, v]) => !v.hidden).map(([k, v]) => `<a href="#${k}" class="${k === r || (ROUTES[r].parent === k && !SIDE_EXTRA.includes(r)) ? "on" : ""}"><span>${icon(ROUTE_ICON[k], 24)}</span>${v.label}${k === "plus" && (unreadNotes() || backupLate()) ? `<i class="badge">${unreadNotes() || "!"}</i>` : ""}</a>`).join("")}
+    <nav class="bottom"><div class="side-brand"><span class="avatars">${avatar(S.me, 26)}${S.partner ? avatar(S.partner, 26) : ""}</span><b>NousDeux</b></div>${Object.entries(ROUTES).filter(([, v]) => !v.hidden).map(([k, v]) => `<a href="#${k}" class="${k === r || (ROUTES[r].parent === k && !SIDE_EXTRA.includes(r)) ? "on" : ""}"><span>${icon(ROUTE_ICON[k], 24)}</span>${v.label}${k === "mots" && unreadNotes() ? `<i class="badge">${unreadNotes()}</i>` : k === "plus" && backupLate() ? `<i class="badge">!</i>` : ""}</a>`).join("")}
       <div class="side-sep">Raccourcis</div>${SIDE_EXTRA.map((k) => `<a href="#${k}" class="side-only ${k === r ? "on" : ""}"><span>${icon(ROUTE_ICON[k], 20)}</span>${ROUTES[k].label}${k === "mots" && unreadNotes() ? `<i class="badge">${unreadNotes()}</i>` : ""}</a>`).join("")}
       <div class="side-me">${esc(S.me.display_name)}${S.partner ? ` &amp; ${esc(S.partner.display_name)}` : ""}</div></nav>`;
   if (fab) $("#fab").onclick = fab;
@@ -2098,6 +2101,173 @@ function bindRemindCard(root) {
   $("#r-r2", root)?.addEventListener("change", (e) => save({ remind2_default: remindVal(e.target.value) }));
 }
 
+/* ------------------------------------------------------------------ */
+/* Version 3.7 : nos recettes                                          */
+/* ------------------------------------------------------------------ */
+const REC_CAT = { entree: ["🥗", "Entrée"], plat: ["🍲", "Plat"], dessert: ["🍰", "Dessert"], apero: ["🥂", "Apéro"], petitdej: ["🥐", "Petit-déj"], gouter: ["🧁", "Goûter"], boisson: ["🍹", "Boisson"], bebe: ["👶", "Bébé"], sauce: ["🫙", "Sauce"], pain: ["🥖", "Pain & pâte"] };
+const BLANK = "data:image/gif;base64,R0lGODlhAQABAAAAACw=";
+const lines = (t) => String(t || "").split("\n").map((x) => x.trim()).filter(Boolean);
+const minTxt = (m) => (!m ? "" : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? pad(m % 60) : ""}`);
+// « 200 g de farine » × 1,5 → « 300 g de farine »
+function scaleLine(l, k) {
+  if (k === 1) return l;
+  return l.replace(/^(\d+(?:[.,]\d+)?)(\s*\/\s*(\d+))?/, (m, a, frac, b) => {
+    let v = parseFloat(a.replace(",", ".")); if (b) v = v / +b;
+    const r = Math.round(v * k * 10) / 10;
+    return String(r).replace(".", ",");
+  });
+}
+
+function viewRecipes() {
+  if (S.recipeOpen) { const rc = (S.recipes || []).find((x) => x.id === S.recipeOpen); if (rc) return viewRecipe(rc); S.recipeOpen = null; }
+  const cat = S.recipeCat || "all";
+  const q = normProd(S.recipeQ || "");
+  const all = [...(S.recipes || [])].sort((a, b) => (b.favorite - a.favorite) || a.title.localeCompare(b.title, "fr"));
+  const list = all.filter((r) => (cat === "all" || (cat === "fav" ? r.favorite : r.category === cat)) && (!q || normProd(r.title + " " + (r.ingredients || "") + " " + (r.notes || "")).includes(q)));
+  const cats = Object.entries(REC_CAT).filter(([k]) => all.some((r) => r.category === k));
+  const html = `
+    <div class="top"><div><h1>Recettes</h1><div class="sub">${all.length} recette${all.length > 1 ? "s" : ""}</div></div><button class="icon-btn" id="rc-new" title="Nouvelle recette" aria-label="Nouvelle recette">${icon("plus", 20)}</button></div>
+    ${all.length ? `<input id="rc-q" type="search" placeholder="Chercher une recette ou un ingrédient…" value="${esc(S.recipeQ || "")}" style="margin-bottom:8px">
+    <div class="chips"><button data-rcat="all" class="${cat === "all" ? "on" : ""}">Tout</button>${all.some((r) => r.favorite) ? `<button data-rcat="fav" class="${cat === "fav" ? "on" : ""}">❤️ Favoris</button>` : ""}${cats.map(([k, [i, l]]) => `<button data-rcat="${k}" class="${cat === k ? "on" : ""}">${i} ${l}</button>`).join("")}</div>` : ""}
+    ${list.length ? `<div class="rc-grid">${list.map((r) => `<button class="rc-card" data-rc="${r.id}">
+        ${r.photos?.length ? `<img data-photo="${esc(r.photos[0])}" src="${BLANK}" alt="">` : `<span class="rc-ph">${(REC_CAT[r.category] || REC_CAT.plat)[0]}</span>`}
+        ${r.favorite ? `<i class="rc-fav">❤️</i>` : ""}
+        <span class="rc-t"><b>${esc(r.title)}</b><small>${(REC_CAT[r.category] || REC_CAT.plat)[1]}${r.prep_min || r.cook_min ? " · " + minTxt((r.prep_min || 0) + (r.cook_min || 0)) : ""}</small></span></button>`).join("")}</div>`
+      : `<div class="card kid-empty"><div class="big">📖</div><h2>${all.length ? "Aucune recette trouvée" : "Votre carnet de recettes"}</h2>${all.length ? "" : `<p class="hint">Les plats qu'on aime, ceux de mamie, les idées de goûter… avec photos, ingrédients et étapes. Un bouton envoie les ingrédients dans la liste de courses.</p><button class="btn" id="rc-new2">Ajouter une recette</button>`}</div>`}`;
+  return {
+    html,
+    fab: () => recipeSheet(null),
+    mount(root) {
+      $("#rc-new", root).onclick = () => recipeSheet(null);
+      $("#rc-new2", root)?.addEventListener("click", () => recipeSheet(null));
+      $$("[data-rcat]", root).forEach((b) => (b.onclick = () => { S.recipeCat = b.dataset.rcat; render(); }));
+      $$("[data-rc]", root).forEach((b) => (b.onclick = () => { S.recipeOpen = b.dataset.rc; S.recipeServ = null; render(); window.scrollTo(0, 0); }));
+      const qi = $("#rc-q", root); if (qi) qi.oninput = () => { S.recipeQ = qi.value; const p = qi.selectionStart; render(); const n = $("#rc-q"); if (n) { n.focus(); n.setSelectionRange(p, p); } };
+      loadPhotos(root);
+    },
+  };
+}
+
+function viewRecipe(r) {
+  const base = r.servings || 0, serv = S.recipeServ || base, k = base ? serv / base : 1;
+  const ing = lines(r.ingredients), steps = lines(r.steps);
+  const html = `
+    <div class="top"><div class="back-title"><button class="icon-btn" id="rc-back" aria-label="Retour">‹</button><div><h1 class="rc-h1">${esc(r.title)}</h1><div class="sub">${(REC_CAT[r.category] || REC_CAT.plat).join(" ")}${r.created_by ? " · de " + esc(personName(r.created_by)) : ""}</div></div></div>
+      <button class="icon-btn" id="rc-fav" aria-label="Favori">${r.favorite ? "❤️" : "🤍"}</button></div>
+    ${r.photos?.length ? `<div class="rc-photos">${r.photos.map((p) => `<button data-view="${esc(p)}"><img data-photo="${esc(p)}" src="${BLANK}" alt=""></button>`).join("")}</div>` : ""}
+    <div class="rc-meta">
+      ${r.prep_min ? `<span><b>${minTxt(r.prep_min)}</b><small>préparation</small></span>` : ""}
+      ${r.cook_min ? `<span><b>${minTxt(r.cook_min)}</b><small>cuisson</small></span>` : ""}
+      ${base ? `<span class="serv"><button id="sv-m" aria-label="Moins">−</button><b>${serv}</b><button id="sv-p" aria-label="Plus">＋</button><small>portion${serv > 1 ? "s" : ""}</small></span>` : ""}
+    </div>
+    ${ing.length ? `<div class="sect"><h2>Ingrédients</h2><button class="link" id="rc-shop">🛒 Aux courses</button></div>
+      <div class="card rc-ing">${ing.map((l) => `<div class="row"><span class="dot2"></span><span>${esc(scaleLine(l, k))}</span></div>`).join("")}</div>` : ""}
+    ${steps.length ? `<div class="sect"><h2>Préparation</h2>${"wakeLock" in navigator ? `<button class="link" id="rc-wake">${S.wakeOn ? "☀️ Écran allumé" : "Garder l'écran allumé"}</button>` : ""}</div>
+      <div class="card rc-steps">${steps.map((l, i) => `<button class="rc-step ${S.stepDone?.[r.id + i] ? "done" : ""}" data-step="${i}"><i>${i + 1}</i><span>${esc(l)}</span></button>`).join("")}</div>
+      <p class="hint">Touche une étape pour la barrer quand elle est faite.</p>` : ""}
+    ${r.notes ? `<div class="sect"><h2>Astuces</h2></div><div class="card"><p style="margin:0;white-space:pre-wrap">${esc(r.notes)}</p></div>` : ""}
+    ${r.source_url && /^https?:\/\//i.test(r.source_url) ? `<a class="btn ghost" href="${esc(r.source_url)}" target="_blank" rel="noopener">Voir la recette d'origine ↗</a>` : ""}
+    <button class="btn ghost" id="rc-edit">Modifier la recette</button>`;
+  return {
+    html,
+    mount(root) {
+      $("#rc-back", root).onclick = () => { S.recipeOpen = null; render(); };
+      $("#rc-fav", root).onclick = () => safe(() => api.update("recipes", r.id, { favorite: !r.favorite }), !r.favorite ? "❤️ Ajoutée aux favoris" : null);
+      $("#rc-edit", root).onclick = () => recipeSheet(r);
+      $("#sv-m", root)?.addEventListener("click", () => { S.recipeServ = Math.max(1, serv - 1); render(); });
+      $("#sv-p", root)?.addEventListener("click", () => { S.recipeServ = serv + 1; render(); });
+      $$("[data-step]", root).forEach((b) => (b.onclick = () => { S.stepDone ||= {}; const key = r.id + b.dataset.step; S.stepDone[key] = !S.stepDone[key]; b.classList.toggle("done", S.stepDone[key]); }));
+      $$("[data-view]", root).forEach((b) => (b.onclick = () => photoViewer(b.dataset.view)));
+      $("#rc-wake", root)?.addEventListener("click", async () => {
+        try { if (S.wakeLock) { await S.wakeLock.release(); S.wakeLock = null; S.wakeOn = false; } else { S.wakeLock = await navigator.wakeLock.request("screen"); S.wakeOn = true; S.wakeLock.addEventListener("release", () => { S.wakeOn = false; S.wakeLock = null; }); } render(); } catch { toast("Impossible de garder l'écran allumé"); }
+      });
+      $("#rc-shop", root)?.addEventListener("click", () => recipeToShop(r, k));
+      loadPhotos(root);
+    },
+  };
+}
+
+/* Ingrédients → liste de courses (on décoche ce qu'on a déjà) */
+function recipeToShop(r, k) {
+  const lid = S.listId || [...S.shopping_lists].sort((a, b) => a.position - b.position)[0]?.id;
+  if (!lid) return toast("Crée d'abord une liste de courses");
+  const list = S.shopping_lists.find((l) => l.id === lid);
+  const open = new Set(S.shopping_items.filter((i) => i.list_id === lid && !i.checked).map((i) => singKey(i.name)));
+  const PANTRY = /^(sel|poivre|eau|huile|sucre|farine)$/i;
+  const rows = lines(r.ingredients).map((l) => {
+    const t = scaleLine(l, k);
+    const m = t.match(/^([\d.,/]+\s*(?:kg|g|l|cl|ml|dl|c\.?\s*à\s*(?:soupe|café)|cuill[eè]res?\s*à\s*(?:soupe|café)|cs|cc|pincées?|sachets?|boîtes?|bottes?|tranches?|gousses?|brins?|feuilles?|verres?|tasses?|pots?)?)\s*(?:de\s+|d['’]\s*)?(.+)$/i);
+    let qty = m ? m[1].trim() : null, name = (m ? m[2] : t).replace(/\s*\(.*?\)\s*/g, " ").replace(/,.*$/, "").trim();
+    name = fixName(name.charAt(0).toUpperCase() + name.slice(1));
+    return { qty, name, already: open.has(singKey(name)), pantry: PANTRY.test(normProd(name)) };
+  });
+  openSheet(`<h3>🛒 ${esc(r.title)}</h3>
+    <p class="hint" style="margin-top:0">Décoche ce que tu as déjà à la maison.</p>
+    <div class="card fav-items">${rows.map((x, i) => `<label class="fav-it ${x.already ? "already" : ""}"><input type="checkbox" data-ri="${i}" ${x.already || x.pantry ? "" : "checked"}><span>${esc(x.name)}${x.qty ? ` <small>· ${esc(x.qty)}</small>` : ""}${x.already ? ` <small>· déjà dans la liste</small>` : ""}</span></label>`).join("")}</div>
+    <button class="btn" id="ri-add"></button>`, (sh) => {
+    const btn = $("#ri-add", sh);
+    const upd = () => { const n = $$("[data-ri]:checked", sh).length; btn.disabled = !n; btn.textContent = n ? `Ajouter ${n} article${n > 1 ? "s" : ""} à « ${list?.name || "la liste"} »` : "Rien à ajouter"; };
+    $$("[data-ri]", sh).forEach((c) => (c.onchange = upd)); upd();
+    btn.onclick = async () => {
+      const pick = $$("[data-ri]:checked", sh).map((c) => rows[+c.dataset.ri]);
+      closeSheet();
+      for (const it of pick) { bumpFrequent(it.name); await safe(() => api.insert("shopping_items", { household_id: S.household.id, list_id: lid, name: it.name, qty: it.qty, category: guessRayon(it.name), checked: false })); }
+      toast(`🛒 ${pick.length} article${pick.length > 1 ? "s" : ""} ajouté${pick.length > 1 ? "s" : ""}`);
+    };
+  });
+}
+
+/* Créer / modifier une recette */
+function recipeSheet(r) {
+  let photos = [...(r?.photos || [])];
+  const pending = []; // nouvelles photos pas encore envoyées : { blob, preview, key }
+  openSheet(`<h3>${r ? "Modifier la recette" : "Nouvelle recette"}</h3>
+    <label class="f">Nom</label><input id="r-title" value="${esc(r?.title || "")}" placeholder="Ex : Lasagnes de mamie">
+    <label class="f">Photos</label><div class="r-photos" id="r-photos"></div>
+    <label class="f">Catégorie</label><select id="r-cat">${Object.entries(REC_CAT).map(([k2, [i, l]]) => `<option value="${k2}" ${k2 === (r?.category || "plat") ? "selected" : ""}>${i} ${l}</option>`).join("")}</select>
+    <div class="three"><div><label class="f">Portions</label><input id="r-serv" inputmode="numeric" value="${esc(r?.servings || "")}" placeholder="4"></div><div><label class="f">Prépa (min)</label><input id="r-prep" inputmode="numeric" value="${esc(r?.prep_min || "")}" placeholder="20"></div><div><label class="f">Cuisson (min)</label><input id="r-cook" inputmode="numeric" value="${esc(r?.cook_min || "")}" placeholder="45"></div></div>
+    <label class="f">Ingrédients (un par ligne)</label><textarea id="r-ing" rows="7" placeholder="200 g de farine&#10;3 œufs&#10;50 cl de lait">${esc(r?.ingredients || "")}</textarea>
+    <label class="f">Étapes (une par ligne)</label><textarea id="r-steps" rows="7" placeholder="Préchauffer le four à 180 °C&#10;Mélanger la farine et les œufs…">${esc(r?.steps || "")}</textarea>
+    <label class="f">Astuces (facultatif)</label><textarea id="r-notes" rows="2" placeholder="Encore meilleur réchauffé…">${esc(r?.notes || "")}</textarea>
+    <label class="f">Lien vers la recette d'origine (facultatif)</label><input id="r-url" type="url" value="${esc(r?.source_url || "")}" placeholder="https://…">
+    <button class="btn" id="r-save">${r ? "Enregistrer" : "Ajouter la recette"}</button>
+    ${r ? `<button class="btn danger" id="r-del">Supprimer la recette</button>` : ""}`, (sh) => {
+    const paint = () => {
+      $("#r-photos", sh).innerHTML = photos.map((p, i) => `<span class="r-ph"><img data-photo="${esc(p)}" src="${BLANK}" alt=""><button type="button" data-rmp="${i}" aria-label="Retirer">✕</button></span>`).join("")
+        + pending.map((p, i) => `<span class="r-ph"><img src="${p.preview}" alt=""><button type="button" data-rmn="${i}" aria-label="Retirer">✕</button></span>`).join("")
+        + (photos.length + pending.length < 6 ? `<button type="button" class="r-add" id="r-add">${icon("image", 22, 2)}<small>Ajouter</small></button>` : "");
+      loadPhotos(sh);
+      $$("[data-rmp]", sh).forEach((b) => (b.onclick = () => { photos.splice(+b.dataset.rmp, 1); paint(); }));
+      $$("[data-rmn]", sh).forEach((b) => (b.onclick = () => { pending.splice(+b.dataset.rmn, 1); paint(); }));
+      $("#r-add", sh)?.addEventListener("click", async () => { const p = await pickImage(1400); if (p) { pending.push(p); paint(); } });
+    };
+    paint();
+    if (!r) setTimeout(() => $("#r-title", sh)?.focus(), 200);
+    $("#r-save", sh).onclick = async () => {
+      const title = $("#r-title", sh).value.trim(); if (!title) return toast("Donne un nom à la recette");
+      const btn = $("#r-save", sh); btn.disabled = true; btn.textContent = pending.length ? "Envoi des photos…" : "Enregistrement…";
+      try {
+        for (const p of pending) { const path = await api.uploadPhoto(p.blob); PHOTO_URL.set(path, p.preview); photos.push(path); }
+      } catch (e) { btn.disabled = false; btn.textContent = "Enregistrer"; return toast("Une photo n'est pas partie : " + (e.message || "erreur"), "err", 4000); }
+      const num = (id) => { const v = parseInt($(id, sh).value, 10); return Number.isFinite(v) && v > 0 ? v : null; };
+      const row = { title, category: $("#r-cat", sh).value, photos, servings: num("#r-serv"), prep_min: num("#r-prep"), cook_min: num("#r-cook"),
+        ingredients: $("#r-ing", sh).value.trim() || null, steps: $("#r-steps", sh).value.trim() || null, notes: $("#r-notes", sh).value.trim() || null,
+        source_url: $("#r-url", sh).value.trim() || null, updated_at: new Date().toISOString() };
+      const removed = (r?.photos || []).filter((p) => !photos.includes(p));
+      closeSheet();
+      if (r) await safe(() => api.update("recipes", r.id, row), "Recette enregistrée");
+      else { const x = await safe(() => api.insert("recipes", { household_id: S.household.id, ...row }), "📖 Recette ajoutée"); if (x) { if (!(S.recipes || []).some((y) => y.id === x.id)) S.recipes = [...(S.recipes || []), x]; S.recipeOpen = x.id; S.recipeServ = null; render(); } }
+      removed.forEach((p) => api.removePhoto(p).catch(() => {}));
+    };
+    $("#r-del", sh)?.addEventListener("click", async () => {
+      if (!confirm(`Supprimer « ${r.title} » ?`)) return;
+      closeSheet(); S.recipeOpen = null;
+      await safe(() => api.remove("recipes", r.id), "Recette supprimée");
+      (r.photos || []).forEach((p) => api.removePhoto(p).catch(() => {}));
+    });
+  });
+}
+
 /* ---------- Plus ---------- */
 function viewPlus() {
   const unread = unreadNotes();
@@ -2105,7 +2275,7 @@ function viewPlus() {
   const house = S.tasks.filter((t) => t.category === "maison" && !t.done).length;
   const vault = (S.vault_items || []).length;
   const soon = visibleDates().filter((d) => daysUntil(nextOcc(d)) <= 14).length;
-  const TILE_COLOR = { mots: "#D9542F", moments: "#5B4FE0", maison: "#2E9E62", coffre: "#8E8E93", agendas: "#1E7BE6", raccourcis: "#0A84FF", recherche: "#636366", activite: "#FF9500", listes: "#34C759", sauvegarde: "#5856D6", notifications: "#FF3B30", reglages: "#8E8E93", planning: "#1E7BE6", enfants: "#F59F00", sante: "#FF2D55" };
+  const TILE_COLOR = { mots: "#D9542F", moments: "#5B4FE0", maison: "#2E9E62", coffre: "#8E8E93", agendas: "#1E7BE6", raccourcis: "#0A84FF", recherche: "#636366", activite: "#FF9500", listes: "#34C759", sauvegarde: "#5856D6", notifications: "#FF3B30", reglages: "#8E8E93", planning: "#1E7BE6", enfants: "#F59F00", sante: "#FF2D55", recettes: "#FF9500" };
   const tile = (href, _e, title, sub, badge) => `<a class="tile" href="#${href}"><span class="ic" style="background:${TILE_COLOR[href] || "#8E8E93"}">${icon(ROUTE_ICON[href] || "dots", 18, 2.1)}</span><span class="tx"><b>${title}</b><small>${sub}</small></span>${badge ? `<i class="badge">${badge}</i>` : ""}<span class="chev">${icon("chev", 16, 2.2)}</span></a>`;
   return {
     html: `<div class="top"><h1>Plus</h1></div>
@@ -2113,6 +2283,7 @@ function viewPlus() {
         ${tile("planning", "", "Planning", "Qui est où, départs et retours")}
         ${tile("enfants", "👶", "Enfants", kids().length ? kids().map((k) => k.name).join(", ") : "Garde, journal, santé, souvenirs")}
         ${tile("sante", "🩺", "Santé", (() => { const n = (S.health_items || []).filter((x) => !x.done_date && x.due_date && daysTo(x.due_date) <= 30).length; return n ? `${n} rappel${n > 1 ? "s" : ""} dans les 30 jours` : "Vaccins, rappels, documents"; })())}
+        ${tile("recettes", "📖", "Recettes", (S.recipes || []).length ? `${S.recipes.length} recette${S.recipes.length > 1 ? "s" : ""}` : "Nos plats, avec photos")}
         ${tile("mots", "💌", "Petits mots", unread ? `${unread} non lu${unread > 1 ? "s" : ""}` : "Le tableau du frigo", unread)}
         ${tile("moments", "💞", "Moments à deux", `${wishes} envie${wishes > 1 ? "s" : ""}${soon ? ` · ${soon} date${soon > 1 ? "s" : ""} proche${soon > 1 ? "s" : ""}` : ""}`)}
         ${tile("maison", "🏠", "Rappels maison", `${house} rappel${house > 1 ? "s" : ""}`)}
@@ -2153,7 +2324,7 @@ function viewNotes() {
       <button class="x" data-del="${n.id}" aria-label="Effacer ce mot">Effacer</button></div></div>`;
   }).join("");
   return {
-    html: `<div class="chat-head"><a class="back-btn" href="#plus" aria-label="Retour">${icon("chev", 22, 2.2)}</a>${S.partner ? avatar(S.partner, 36) : ""}<div><b>${esc(other)}</b><small>Petits mots · une notification part à chaque mot</small></div>${photos.length ? `<button class="icon-btn ph-tab ${S.notesPhotos ? "on" : ""}" id="ph-tab" aria-label="Nos photos" title="Nos photos">${icon("image", 20, 2)}</button>` : ""}</div>
+    html: `<div class="chat-head"><a class="back-btn" href="#accueil" aria-label="Retour">${icon("chev", 22, 2.2)}</a>${S.partner ? avatar(S.partner, 36) : ""}<div><b>${esc(other)}</b><small>Petits mots · une notification part à chaque mot</small></div>${photos.length ? `<button class="icon-btn ph-tab ${S.notesPhotos ? "on" : ""}" id="ph-tab" aria-label="Nos photos" title="Nos photos">${icon("image", 20, 2)}</button>` : ""}</div>
       ${S.notesPhotos ? `<div class="ph-grid-head"><b>Nos photos</b> · ${photos.length}<button class="link" id="ph-back">Retour au fil</button></div><div class="ph-grid">${photos.map((n) => `<button data-view="${esc(n.photo)}"><img data-photo="${esc(n.photo)}" alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></button>`).join("")}</div>` : `<div class="chat">${bubbles || `<div class="empty">Aucun petit mot pour l'instant. Lance-toi !</div>`}</div>`}
       <div class="chat-compose" ${S.notesPhotos ? "hidden" : ""}>
         <div class="suggest">${quick.map((q) => `<button data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div>
@@ -2668,7 +2839,7 @@ function checklistSheet(l) {
 /* Version 1.3 : sauvegarde, export, restauration                      */
 /* ------------------------------------------------------------------ */
 const LAST_BACKUP = "nousdeux-derniere-sauvegarde";
-const BACKUP_TABLES = ["shopping_lists", "shopping_items", "events", "tasks", "vault_items", "wishes", "special_dates", "love_notes", "checklists", "checklist_items", "schedule_blocks", "shopping_favorites", "children", "child_care", "child_log", "child_contacts", "health_items", "health_docs"];
+const BACKUP_TABLES = ["shopping_lists", "shopping_items", "events", "tasks", "vault_items", "wishes", "special_dates", "love_notes", "checklists", "checklist_items", "schedule_blocks", "shopping_favorites", "children", "child_care", "child_log", "child_contacts", "health_items", "health_docs", "recipes"];
 const backupOld = () => { const d = store.get(LAST_BACKUP, null); return !d || Date.now() - new Date(d) > 30 * 864e5; };
 const backupLate = () => !api?.demo && backupOld();
 function backupLabel() { const d = store.get(LAST_BACKUP, null); return d ? `Dernière : ${ago(d)}` : "Jamais faite"; }
@@ -2775,7 +2946,7 @@ function viewBackup() {
 }
 
 function restoreSheet(data) {
-  const labels = { shopping_lists: "Listes de courses", shopping_items: "Articles", events: "Événements", tasks: "Tâches", vault_items: "Fiches du coffre", wishes: "Envies", special_dates: "Dates importantes", love_notes: "Petits mots", checklists: "Listes modèles", checklist_items: "Éléments de listes", shopping_favorites: "Achats fréquents", children: "Enfants", child_care: "Garde des enfants", child_log: "Journal des enfants", child_contacts: "Contacts utiles", health_items: "Rappels santé", health_docs: "Documents santé" };
+  const labels = { shopping_lists: "Listes de courses", shopping_items: "Articles", events: "Événements", tasks: "Tâches", vault_items: "Fiches du coffre", wishes: "Envies", special_dates: "Dates importantes", love_notes: "Petits mots", checklists: "Listes modèles", checklist_items: "Éléments de listes", shopping_favorites: "Achats fréquents", children: "Enfants", child_care: "Garde des enfants", child_log: "Journal des enfants", child_contacts: "Contacts utiles", health_items: "Rappels santé", health_docs: "Documents santé", recipes: "Recettes" };
   openSheet(`<h3>Restaurer cette sauvegarde ?</h3>
     <p class="hint">Faite le ${esc(fmtDMY.format(new Date(data.exported_at)))} · foyer « ${esc(data.household?.name || "?")} »</p>
     <div class="card" style="box-shadow:none;background:var(--bg)">${BACKUP_TABLES.map((t) => `<div class="switch"><span>${labels[t]}</span><b>${(data.tables[t] || []).length}</b></div>`).join("")}</div>
@@ -3089,6 +3260,7 @@ function searchAll(q) {
   add("d", "🎂", "Dates importantes", visibleDates().filter((d) => hit(d.title)), (d) => fmtDM.format(nextOcc(d)), (d) => dateSheet(d));
   add("l", "📋", "Listes", (S.checklist_items || []).filter((i) => hit(i.text)).concat((S.checklists || []).filter((l) => hit(l.name))), (i) => i.checklist_id ? (S.checklists.find((l) => l.id === i.checklist_id)?.name || "") : "Liste", (i) => { S.checklistId = i.checklist_id || i.id; location.hash = "listes"; });
   add("s", "🩺", "Santé", (S.health_items || []).filter((x) => hit(x.title, x.notes)).concat((S.health_docs || []).filter((d) => hit(d.title, d.notes))), (x) => (x.path ? "Document" : x.done_date ? "Fait" : x.due_date ? whenTxt(x.due_date) : "") + " · " + (x.child_id ? kids().find((k) => k.id === x.child_id)?.name || "" : personName(x.profile_id)), (x) => { S.healthWho = x.child_id ? "c:" + x.child_id : "p:" + x.profile_id; location.hash = "sante"; });
+  add("r", "📖", "Recettes", (S.recipes || []).filter((r) => hit(r.title, r.ingredients, r.notes)), (r) => (REC_CAT[r.category] || REC_CAT.plat)[1], (r) => { S.recipeOpen = r.id; location.hash = "recettes"; render(); });
   add("m", "💌", "Petits mots", (S.love_notes || []).filter((n) => !(n.hidden && n.from_id !== S.me.id) && hit(n.body)), (n) => "De " + personName(n.from_id), () => { location.hash = "mots"; });
   return out;
 }
@@ -4070,7 +4242,7 @@ async function boot() {
     if (!api) {
       api = withOffline(DEMO ? makeDemoBackend() : await makeSupabaseBackend());
       listeners.add(scheduleReload);
-      window.addEventListener("hashchange", () => { closeSheet(); if (S.me && S.household) render(); });
+      window.addEventListener("hashchange", () => { closeSheet(); if (route() !== "recettes") S.recipeOpen = null; if (S.me && S.household) render(); });
       if (!api.demo) api.sb.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_OUT") authScreen(); });
     }
     const session = await api.session();
@@ -4104,7 +4276,7 @@ window.NousDeux = { S, get api() { return api; } }; // pratique pour déboguer
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "3.6.0";
+const APP_VERSION = "3.7.0";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;
