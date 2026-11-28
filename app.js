@@ -2030,38 +2030,41 @@ function vaultSheet(v) {
 /* ---------- Raccourcis écran d'accueil ---------- */
 function viewShortcuts() {
   const ios = S.cal.platform === "ios";
-  const base = location.href.split("#")[0];
-  const pages = [["courses", "🛒 Courses"], ["mots", "💌 Petit mot"], ["taches", "✅ Tâches"], ["agenda", "📅 Agenda"]];
+  const base = location.origin + location.pathname;
+  const ETA = [0, 5, 10, 15, 20, 25, 30];
+  const copyBtn = (url, label) => `<button class="btn ghost small" data-copy="${esc(url)}">${label}</button>`;
   const html = `${back("Raccourcis", "Aller encore plus vite")}
     <div class="chips"><button data-pf="android" class="${!ios ? "on" : ""}">🤖 Android</button><button data-pf="ios" class="${ios ? "on" : ""}">🍏 iPhone</button></div>
     ${ios ? `
-      <div class="card"><h2>Une icône par page</h2>
-        <p class="hint" style="margin-top:0">Sur iPhone, tu peux poser sur l'écran d'accueil une icône qui ouvre <b>directement</b> la bonne page (ex. les courses).</p>
+      <div class="card"><h2>« Je rentre » avec le menu des minutes</h2>
+        <p class="hint" style="margin-top:0">Sur iPhone, l'appui long sur l'icône d'une appli web n'affiche pas de menu (Apple le réserve aux applis de l'App Store). Mais l'appli <b>Raccourcis</b>, déjà installée sur l'iPhone, fait encore mieux : un bouton sur l'écran d'accueil qui demande <b>dans combien de minutes</b>, puis envoie la notification.</p>
         <ol class="steps">
-          <li>Copie le lien de la page voulue :<div class="links">${pages.map(([h, l]) => `<button class="btn ghost small" data-copy="${esc(base + "#" + h)}">${l}</button>`).join("")}</div></li>
-          <li>Ouvre <b>Safari</b>, colle le lien dans la barre d'adresse et valide.</li>
-          <li>Touche <b>Partager ⬆︎</b> → <b>« Sur l'écran d'accueil »</b>, renomme l'icône (ex. « Courses ») → <b>Ajouter</b>.</li>
-          <li>Ouvre cette nouvelle icône une première fois : il faudra peut-être <b>te reconnecter</b>, l'iPhone la traitant comme une appli à part.</li>
-        </ol></div>`
+          <li>Une seule fois : ouvre <b>NousDeux dans Safari</b> (${copyBtn(base, "copier le lien")}) et connecte-toi. Les raccourcis passent par Safari.</li>
+          <li>Ouvre l'appli <b>Raccourcis</b> → <b>＋</b> → <b>Ajouter une action</b> → cherche <b>« Choisir dans le menu »</b>.</li>
+          <li>Mets comme titre « Je rentre » et crée ces choix : <b>Maintenant, 5 min, 10 min, 15 min, 20 min, 25 min, 30 min</b>.</li>
+          <li>Sous chaque choix, ajoute l'action <b>« Ouvrir les URL »</b> avec le lien correspondant :
+            <div class="links">${ETA.map((n) => copyBtn(`${base}?a=rentre&m=${n}#accueil`, n ? n + " min" : "Maintenant")).join("")}</div></li>
+          <li>Renomme le raccourci « Je rentre », puis touche <b>Partager ⬆︎ → « Sur l'écran d'accueil »</b>. Tu peux aussi le mettre dans un <b>widget Raccourcis</b> avec les autres.</li>
+        </ol></div>
+      <div class="card"><h2>Les autres raccourcis</h2>
+        <p class="hint" style="margin-top:0">Même principe, avec une seule action <b>« Ouvrir les URL »</b> :</p>
+        <div class="links">${copyBtn(`${base}?a=course#courses`, "🛒 Ajouter une course")}${copyBtn(`${base}?a=event#agenda`, "📅 Nouvel événement")}${copyBtn(`${base}?a=mot#mots`, "💌 Petit mot")}${copyBtn(`${base}?a=recupere#enfants`, "🚗 Je récupère l'enfant")}${copyBtn(`${base}?a=depose#enfants`, "🎒 Je dépose l'enfant")}${copyBtn(`${base}?a=rentre#accueil`, "🚗 Je rentre (choix dans l'appli)")}</div>
+        <p class="hint">Astuce : un <b>widget Raccourcis</b> sur l'écran d'accueil regroupe tous ces boutons au même endroit.</p></div>`
     : `
       <div class="card"><h2>Appui long sur l'icône</h2>
         <ol class="steps">
           <li>Sur l'écran d'accueil, <b>reste appuyé</b> sur l'icône <b>NousDeux</b>.</li>
-          <li>Un menu s'ouvre avec <b>🛒 Courses</b>, <b>💌 Petit mot</b> et <b>✅ Tâches</b> : touche-en un pour y aller directement.</li>
-          <li>Astuce : <b>reste appuyé sur un raccourci du menu et fais-le glisser</b> sur l'écran d'accueil. Il devient une icône à part entière (ex. une icône « Courses »).</li>
+          <li>Un menu s'ouvre : <b>🚗 Je rentre</b>, <b>🛒 Ajouter une course</b>, <b>📅 Nouvel événement</b>, <b>💌 Écrire un petit mot</b>.</li>
+          <li><b>Je rentre</b> ouvre directement le choix « Maintenant, 5, 10… 30 min ». <b>Ajouter une course</b> ouvre le clavier, prêt à taper.</li>
+          <li>Astuce : <b>reste appuyé sur un raccourci du menu et fais-le glisser</b> sur l'écran d'accueil : il devient une icône à part entière.</li>
         </ol>
-        <p class="hint">Si le menu n'apparaît pas, désinstalle puis réinstalle NousDeux depuis Chrome : Android met à jour ces raccourcis à l'installation.</p></div>`}
+        <p class="hint">Android met à jour ce menu tout seul, en général dans la journée. S'il montre encore les anciens raccourcis, désinstalle puis réinstalle NousDeux depuis Chrome.</p></div>`}
     <div class="card"><h2>Et les widgets ?</h2>
-      <p class="hint" style="margin:0">Les vrais widgets (un cadre qui affiche la liste de courses en direct) sont réservés aux applis des stores : une appli web comme NousDeux ne peut pas en créer, ni sur Android ni sur iPhone. Ce qui les remplace le mieux :</p>
-      <ul class="plain">
-        <li>☀️ le <b>résumé du matin</b> (ntfy) avec votre journée ;</li>
-        <li>🔔 les <b>notifications</b> en temps réel ;</li>
-        <li>📲 les <b>raccourcis</b> ci-dessus pour ouvrir la bonne page en un geste.</li>
-      </ul></div>`;
+      <p class="hint" style="margin:0">Les vrais widgets qui affichent la liste de courses en direct sont réservés aux applis des stores. Ce qui les remplace très bien : les <b>notifications</b>, le <b>résumé du matin</b> et ces <b>raccourcis</b>.</p></div>`;
   return {
     html, mount(root) {
       $$("[data-pf]", root).forEach((b) => (b.onclick = () => { S.cal.platform = b.dataset.pf; render(); }));
-      $$("[data-copy]", root).forEach((b) => (b.onclick = () => navigator.clipboard?.writeText(b.dataset.copy).then(() => toast("Lien copié ✅ Colle-le dans Safari"), () => toast(b.dataset.copy, "", 5000))));
+      $$("[data-copy]", root).forEach((b) => (b.onclick = () => navigator.clipboard?.writeText(b.dataset.copy).then(() => toast("Lien copié ✅"), () => toast(b.dataset.copy, "", 5000))));
     },
   };
 }
@@ -3638,6 +3641,28 @@ async function start() {
   api.registerProject?.();
   render();
   checkPush().then(() => route() === "accueil" && render());
+  runAction();
+}
+
+/* v3.3 : actions directes (appui long sur l'icône, raccourcis iPhone) — ?a=rentre&m=10 */
+function runAction() {
+  const q = new URLSearchParams(location.search), a = q.get("a"); if (!a) return;
+  const m = q.get("m");
+  q.delete("a"); q.delete("m");
+  history.replaceState(null, "", location.pathname + (q.toString() ? "?" + q : "") + location.hash);
+  const focus = (sel) => setTimeout(() => $(sel)?.focus(), 350);
+  const today = startOfDay(new Date());
+  if (a === "rentre") {
+    if (m == null) return homeSheetEta();
+    const n = Math.max(0, Math.min(180, parseInt(m, 10) || 0));
+    const d = new Date(Date.now() + n * 60000);
+    return sendQuick(n ? `Je rentre dans ${n} min, vers ${d.getHours()}h${pad(d.getMinutes())}` : "Je rentre maintenant", "🚗");
+  }
+  if (a === "course") { if (location.hash !== "#courses") location.hash = "courses"; return focus("#add-item"); }
+  if (a === "event") return eventSheet(null);
+  if (a === "mot") { if (location.hash !== "#mots") location.hash = "mots"; return focus("#note"); }
+  if ((a === "recupere" || a === "depose") && curKid()) return careSheet(curKid(), a, today, true);
+  if (a === "recupere" || a === "depose") location.hash = "enfants";
 }
 
 async function boot() {
@@ -3679,7 +3704,7 @@ window.NousDeux = { S, get api() { return api; } }; // pratique pour déboguer
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "3.2.0";
+const APP_VERSION = "3.3.0";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;

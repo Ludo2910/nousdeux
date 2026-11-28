@@ -31,9 +31,22 @@
   ],
   "shortcuts": [
     {
-      "name": "Courses",
-      "short_name": "Courses",
-      "url": "./#courses",
+      "name": "Je rentre",
+      "short_name": "Je rentre",
+      "description": "Prévenir que je rentre (maintenant ou dans 5 à 30 min)",
+      "url": "./?a=rentre#accueil",
+      "icons": [
+        {
+          "src": "icons/raccourci-rentre.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Ajouter une course",
+      "short_name": "Course",
+      "url": "./?a=course#courses",
       "icons": [
         {
           "src": "icons/raccourci-courses.png",
@@ -43,36 +56,24 @@
       ]
     },
     {
-      "name": "Petit mot",
-      "short_name": "Petit mot",
-      "url": "./#mots",
-      "icons": [
-        {
-          "src": "icons/raccourci-mots.png",
-          "sizes": "192x192",
-          "type": "image/png"
-        }
-      ]
-    },
-    {
-      "name": "Tâches",
-      "short_name": "Tâches",
-      "url": "./#taches",
-      "icons": [
-        {
-          "src": "icons/raccourci-taches.png",
-          "sizes": "192x192",
-          "type": "image/png"
-        }
-      ]
-    },
-    {
-      "name": "Agenda",
-      "short_name": "Agenda",
-      "url": "./#agenda",
+      "name": "Nouvel événement",
+      "short_name": "Événement",
+      "url": "./?a=event#agenda",
       "icons": [
         {
           "src": "icons/raccourci-agenda.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Écrire un petit mot",
+      "short_name": "Petit mot",
+      "url": "./?a=mot#mots",
+      "icons": [
+        {
+          "src": "icons/raccourci-mots.png",
           "sizes": "192x192",
           "type": "image/png"
         }
