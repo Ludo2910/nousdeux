@@ -1,5 +1,5 @@
 // NousDeux — service worker : l'appli s'ouvre même sans réseau
-const VERSION = "nousdeux-v3.5.0";
+const VERSION = "nousdeux-v3.6.0";
 const SHELL = ["./", "index.html", "style.css", "app.js", "config.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/badge-96.png", "icons/favicon-64.png", "icons/apple-touch-icon.png"];
 
 self.addEventListener("install", (e) => {
@@ -34,7 +34,7 @@ self.addEventListener("fetch", (e) => {
 // Sobre : une icône par type, un titre clair, une ligne de contexte.
 // ---------------------------------------------------------------
 const KINDS = ["courses", "mots", "taches_confiees", "taches_faites", "relances", "agenda", "rappels",
-  "envies", "dates", "coffre", "matin", "rapides", "planning", "enfants", "test"];
+  "envies", "dates", "coffre", "matin", "rapides", "planning", "enfants", "sante", "test"];
 const IS_IOS = /iPhone|iPad|iPod/.test(self.navigator.userAgent || "");
 
 self.addEventListener("push", (e) => {

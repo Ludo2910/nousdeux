@@ -789,3 +789,24 @@ img.kav.big { width: 60px; height: 60px; }
 .pv-btn { display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 99px; padding: 10px 16px; font: inherit; font-weight: 600; background: #fff; color: #000; }
 .pv-btn + .pv-btn { background: rgba(255,255,255,.16); color: #fff; }
 .chat-compose[hidden] { display: none !important; }
+/* v3.6 — Santé et rappels */
+.hpeople { display: flex; gap: 10px; overflow-x: auto; padding: 2px 2px 10px; scrollbar-width: none; }
+.hpeople button { flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; gap: 4px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 12px; font-weight: 600; padding: 4px; border-radius: 14px; cursor: pointer; min-width: 62px; }
+.hpeople button > :first-child { width: 44px !important; height: 44px !important; box-shadow: 0 0 0 2px transparent; border-radius: 50%; }
+.hpeople button.on { color: var(--text); }
+.hpeople button.on > :first-child { box-shadow: 0 0 0 2.5px var(--accent); }
+.hpeople .avatar { font-size: 18px; }
+.row .when.late, .vst.late { color: var(--danger, #e5484d); font-weight: 600; }
+.vrow { gap: 8px; }
+.vst { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.vst.ok { color: #2E9E62; font-weight: 600; }
+.vst.plan { color: var(--accent); font-weight: 600; }
+.vbtns { display: flex; gap: 4px; }
+.vbtns .mini-btn { width: 32px; height: 32px; font-size: 14px; }
+.doc-prev { width: 100%; max-height: 320px; object-fit: contain; border-radius: 12px; background: var(--line); margin: 6px 0 10px; }
+.doc-pick { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
+.doc-pick .btn { margin: 0; width: auto; }
+.remind-card .rline { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+.remind-card .rline[hidden] { display: none; }
+.remind-card .rline span { font-size: 15px; }
+.remind-card .rline input, .remind-card .rline select { width: auto; max-width: 55%; margin: 0; }
