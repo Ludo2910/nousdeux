@@ -9,7 +9,7 @@ const CFG = window.NOUSDEUX_CONFIG || {};
 const DEMO = !(CFG.supabaseUrl && CFG.supabaseKey);
 const BOTH_COLOR = "#9b6bff";
 const COLORS = ["#4f7cff", "#ff5f8f", "#2fb67c", "#ff9f1c", "#9b6bff", "#00b5d8", "#e5484d", "#6b7086"];
-const TABLES = ["events", "tasks", "shopping_lists", "shopping_items", "external_events", "vault_items", "wishes", "special_dates", "love_notes", "checklists", "checklist_items", "activity", "schedule_blocks", "shopping_favorites"];
+const TABLES = ["events", "tasks", "shopping_lists", "shopping_items", "external_events", "vault_items", "wishes", "special_dates", "love_notes", "checklists", "checklist_items", "activity", "schedule_blocks", "shopping_favorites", "children", "child_care", "child_log", "child_contacts"];
 const FN_NAME = "nousdeux-agenda";
 
 /* ------------------------------------------------------------------ */
@@ -280,6 +280,22 @@ function makeDemoBackend() {
       blk(B, "courses", "Marché", 10 * 60, 11 * 60 + 30, [6]),
     ];
   }
+  if (!db.children) {
+    const K = uid(); db.children = [{ id: K, household_id: H, name: "Léo", birth_date: ymd(new Date(Date.now() - 670 * 86400000)), emoji: "👶", color: "#F59F00", allergies: null, doctor: "Dr Martin · 02 99 00 00 00", blood_type: null, health_notes: null, sizes: { vetements: "24 mois", pointure: "22", couches: "5" }, position: 0 }];
+    db.child_care = [
+      { id: uid(), household_id: H, child_id: K, kind: "depose", who: A, time_min: 510, on_date: null, weekdays: [1, 2, 4, 5], place: "Crèche" },
+      { id: uid(), household_id: H, child_id: K, kind: "depose", who: B, time_min: 540, on_date: null, weekdays: [3], place: "Crèche" },
+      { id: uid(), household_id: H, child_id: K, kind: "recupere", who: B, time_min: 1050, on_date: null, weekdays: [1, 2, 3, 4, 5], place: "Crèche" },
+    ];
+    const at = (h, m) => { const d = new Date(); d.setHours(h, m, 0, 0); return d.toISOString(); };
+    db.child_log = [
+      { id: uid(), household_id: H, child_id: K, kind: "repas", at: at(8, 0), title: "Biberon + tartine", data: {}, created_by: A },
+      { id: uid(), household_id: H, child_id: K, kind: "couche", at: at(10, 15), data: {}, created_by: B },
+      { id: uid(), household_id: H, child_id: K, kind: "souvenir", at: new Date(Date.now() - 40 * 86400000).toISOString(), title: "Premiers pas dans le salon", data: {}, created_by: B },
+      { id: uid(), household_id: H, child_id: K, kind: "mesure", at: new Date(Date.now() - 60 * 86400000).toISOString(), data: { taille: 84, poids: 11.6 }, created_by: A },
+    ];
+    db.child_contacts = [{ id: uid(), household_id: H, child_id: null, name: "Crèche Les Lutins", role: "Crèche", phone: "02 99 11 22 33", can_pickup: false, notes: "Ouverte 7h30–18h30" }, { id: uid(), household_id: H, child_id: null, name: "Mamie Annie", role: "Grand-mère", phone: "06 12 34 56 78", can_pickup: true, notes: null }];
+  }
   if (!db.shopping_favorites) db.shopping_favorites = [
     { id: uid(), household_id: H, name: "Courses de la semaine", icon: "🛒", items: ["Lait", "Œufs", "2 Baguettes", "Yaourts", "Bananes", "Tomates", "Café", "Papier toilette"], position: 0 },
     { id: uid(), household_id: H, name: "Apéro", icon: "🍷", items: ["Chips", "Olives", "Saucisson", "Bière", "Houmous"], position: 1 },
@@ -327,6 +343,8 @@ function makeDemoBackend() {
       if (t === "tasks") log("📝", `a créé la tâche « ${r.title} »${r.assignee_id == null ? " pour vous deux" : r.assignee_id !== db.me ? " pour " + name(r.assignee_id) : ""}`);
       if (t === "events") log("📅", `a ajouté « ${r.title} » à l'agenda`);
       if (t === "love_notes") log("💌", "a écrit un petit mot");
+      if (t === "child_care") { const kid = db.children.find((c) => c.id === r.child_id)?.name || ""; notify(others(db.me), `${r.kind === "depose" ? "🎒" : "🚗"} ${r.who === db.me ? name(db.me) + (r.kind === "depose" ? " dépose " : " récupère ") : "Tu " + (r.kind === "depose" ? "déposes " : "récupères ")}${kid}`, `${r.on_date ? relDay(new Date(r.on_date + "T12:00")) : "Chaque semaine"} à ${minLabel(r.time_min)}${r.place ? " · " + r.place : ""}`, "enfants"); }
+      if (t === "child_log" && r.kind === "medoc") notify(others(db.me), `💊 ${r.title || "Médicament"} donné à ${db.children.find((c) => c.id === r.child_id)?.name || ""}`, `À ${new Date(r.at).getHours()}h${pad(new Date(r.at).getMinutes())} par ${name(db.me)}`, "enfants");
       if (t === "wishes" && !r.private_to) log("💡", `a ajouté l'envie « ${r.title} »`);
       if (t === "vault_items") log("🗂️", `a ajouté « ${r.title} » au coffre`);
       if (t === "schedule_blocks") { log("🕒", `a ajouté à son planning : ${r.label} ${minLabel(r.start_min)}–${minLabel(r.end_min)}`); notify(others(db.me), `🕒 ${r.label}`, `${minLabel(r.start_min)}–${minLabel(r.end_min)} · planning de ${name(db.me)}`, "planning"); }
@@ -490,7 +508,7 @@ const personColor = (id) => (id == null ? BOTH_COLOR : S.members.find((m) => m.i
 const isMine = (id) => id == null || id === S.me?.id;
 
 async function loadAll() {
-  const [members, ...rows] = await Promise.all([api.members(), ...TABLES.map((t) => api.list(t).catch((e) => (t === "shopping_favorites" ? [] : Promise.reject(e))))]);
+  const [members, ...rows] = await Promise.all([api.members(), ...TABLES.map((t) => api.list(t).catch((e) => (["shopping_favorites", "children", "child_care", "child_log", "child_contacts"].includes(t) ? [] : Promise.reject(e))))]);
   S.members = members;
   S.me = members.find((m) => m.id === S.me.id) || S.me;
   S.partner = members.find((m) => m.id !== S.me.id) || null;
@@ -589,6 +607,7 @@ const SVG = {
   check: '<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="M8 12.5l3 3 5-6"/>',
   dots: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  kid: '<circle cx="12" cy="8" r="3.2"/><path d="M6.5 20c.6-3.6 2.8-5.6 5.5-5.6s4.9 2 5.5 5.6"/><path d="M10.4 6.2c.6-.9 1.6-1.4 2.6-1.1"/>',
   note: '<path d="M4 5h16v11H9l-5 4z"/>',
   heart: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
   house: '<path d="M4 10.5L12 4l8 6.5V20H4z"/><path d="M10 20v-5h4v5"/>',
@@ -608,7 +627,7 @@ const SVG = {
   send: '<path d="M12 19V5M6 11l6-6 6 6"/>',
 };
 const icon = (n, size = 22, w = 1.9) => `<svg class="ico" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SVG[n] || ""}</svg>`;
-const ROUTE_ICON = { accueil: "home", agenda: "cal", taches: "check", courses: "cart", plus: "dots", mots: "note", moments: "heart", maison: "house", coffre: "folder", raccourcis: "phone", listes: "list", notifications: "bell", activite: "pulse", recherche: "search", sauvegarde: "save", reglages: "gear", agendas: "cal", planning: "clock" };
+const ROUTE_ICON = { enfants: "kid", accueil: "home", agenda: "cal", taches: "check", courses: "cart", plus: "dots", mots: "note", moments: "heart", maison: "house", coffre: "folder", raccourcis: "phone", listes: "list", notifications: "bell", activite: "pulse", recherche: "search", sauvegarde: "save", reglages: "gear", agendas: "cal", planning: "clock" };
 const initial = (p) => esc((p?.display_name || "?").trim().charAt(0).toUpperCase());
 const avatar = (p, size = 32) => `<span class="avatar" style="width:${size}px;height:${size}px;font-size:${Math.round(size * 0.42)}px;background:${esc(p?.color || "#8e8e93")}">${initial(p)}</span>`;
 
@@ -631,10 +650,11 @@ const ROUTES = {
   reglages: { icon: "⚙️", label: "Réglages", view: viewSettings, hidden: true, parent: "plus" },
   agendas: { icon: "📅", label: "Agendas", view: viewCalendars, hidden: true, parent: "plus" },
   planning: { icon: "🕒", label: "Planning", view: viewPlanning, hidden: true, parent: "agenda" },
+  enfants: { icon: "👶", label: "Enfants", view: viewKids, hidden: true, parent: "plus" },
 };
 const route = () => (ROUTES[location.hash.slice(1)] ? location.hash.slice(1) : "accueil");
 // Pages affichées en plus dans la barre latérale sur ordinateur
-const SIDE_EXTRA = ["planning", "mots", "moments", "maison", "listes", "coffre", "notifications", "reglages"];
+const SIDE_EXTRA = ["planning", "enfants", "mots", "moments", "maison", "listes", "coffre", "notifications", "reglages"];
 
 // v3 : retire l'emoji placé au début des titres (h1, h2, h3, intertitres)
 const EMOJI_LEAD = /^(?:\s|\p{Extended_Pictographic}|\u{FE0F}|\u{200D}|[\u{1F1E6}-\u{1F1FF}])+/u;
@@ -730,6 +750,7 @@ function bindRows(root) {
 const HOME_BLOCKS = [
   ["ouest", "📍", "Qui est où ?", true, "Présence à la maison selon le planning, heure de retour"],
   ["boutons", "➕", "Boutons d'ajout rapide", true, "Événement, tâche, course"],
+  ["enfants", "👶", "Enfants", true, "Qui dépose, qui récupère, sieste en cours"],
   ["aujourdhui", "📅", "Agenda d'aujourd'hui", true, ""],
   ["semaine", "🗓️", "Cette semaine", true, "Les prochains jours de l'agenda"],
   ["compteurs", "🔢", "Compteurs", true, "Courses à acheter, tâches de l'autre"],
@@ -750,6 +771,7 @@ function homeLayout() {
   const saved = store.get(HOME_KEY, null);
   const known = new Set(HOME_BLOCKS.map((b) => b[0]));
   let order = (saved?.order || []).filter((k) => known.has(k));
+  if (saved && !order.includes("enfants")) order.splice(Math.max(0, order.indexOf("boutons") + 1), 0, "enfants"); // v3.2 : juste sous les boutons
   for (const b of HOME_BLOCKS) if (!order.includes(b[0])) order.push(b[0]); // nouveaux blocs ajoutés à la fin
   const hidden = new Set(saved?.hidden || HOME_BLOCKS.filter((b) => !b[3]).map((b) => b[0]));
   if (saved && !saved.hidden) for (const b of HOME_BLOCKS) if (!b[3]) hidden.add(b[0]);
@@ -765,6 +787,7 @@ function viewHome() {
   const L = homeLayout();
 
   const blocks = {
+    enfants: blockKids,
     mot: blockNote,
     compte: blockCountdowns,
     ouest: blockWhereIs,
@@ -831,6 +854,7 @@ function viewHome() {
       $("#home-share", root)?.addEventListener("click", shareInvite);
       bindQuickAdd(root);
       bindQuickMsgs(root);
+      bindKidsHome(root);
       $$("[data-cd]", root).forEach((b) => (b.onclick = () => eventSheet(S.events.find((e) => e.id === b.dataset.cd))));
       $("#push-later", root)?.addEventListener("click", () => { store.set("nousdeux-push-later", true); render(); toast("D'accord ! Tu pourras les activer dans Plus → Notifications"); });
       $('[data-q="ev"]', root)?.addEventListener("click", () => eventSheet(null));
@@ -1349,6 +1373,362 @@ function blockReminders() {
     </div>`;
 }
 
+/* ------------------------------------------------------------------ */
+/* Version 3.2 : Enfants                                                */
+/* ------------------------------------------------------------------ */
+const KID_EMOJI = ["👶", "🧒", "👦", "👧", "🐣", "🦁", "🐻", "🐰", "🦊", "🐼"];
+const KID_COLORS = ["#F59F00", "#FF6B9D", "#4DABF7", "#51CF66", "#9775FA", "#FF8787", "#20C997"];
+const KID_LOG = {
+  repas: ["🍽️", "Repas"], sieste: ["😴", "Sieste"], couche: ["🧷", "Couche"], bain: ["🛁", "Bain"],
+  medoc: ["💊", "Médicament"], temp: ["🌡️", "Température"], mesure: ["📏", "Mesure"], souvenir: ["✨", "Souvenir"], note: ["📝", "Note"],
+};
+const KID_NEEDS = ["Couches", "Lingettes bébé", "Lait infantile", "Compotes bébé", "Biscuits bébé", "Crème change", "Sérum phy", "Petits pots"];
+const kids = () => [...(S.children || [])].sort((a, b) => a.position - b.position || String(a.created_at).localeCompare(String(b.created_at)));
+const curKid = () => { const k = kids(); return k.find((c) => c.id === S.kidId) || k[0] || null; };
+const khm = (d) => { d = new Date(d); return `${d.getHours()}h${pad(d.getMinutes())}`; };
+function childAge(b) {
+  if (!b) return "";
+  const d = new Date(b + "T12:00"), n = new Date();
+  let m = (n.getFullYear() - d.getFullYear()) * 12 + n.getMonth() - d.getMonth(); if (n.getDate() < d.getDate()) m--;
+  if (m < 1) { const w = Math.floor((n - d) / 604800000); return w <= 0 ? "Nouveau-né" : `${w} semaine${w > 1 ? "s" : ""}`; }
+  if (m < 24) return `${m} mois`;
+  const y = Math.floor(m / 12), r = m % 12; return `${y} ans${r ? ` et ${r} mois` : ""}`;
+}
+function kidBirthdayIn(b) {
+  if (!b) return null;
+  const t = startOfDay(new Date()), d = new Date(b + "T00:00"); const nx = new Date(t.getFullYear(), d.getMonth(), d.getDate());
+  if (nx < t) nx.setFullYear(nx.getFullYear() + 1);
+  return Math.round((nx - t) / 86400000);
+}
+function ago(d) {
+  const m = Math.round((Date.now() - new Date(d)) / 60000);
+  if (m < 1) return "à l'instant"; if (m < 60) return `il y a ${m} min`;
+  const h = Math.floor(m / 60), r = m % 60; return h < 24 ? `il y a ${h} h${r ? pad(r) : ""}` : `il y a ${Math.floor(h / 24)} j`;
+}
+// Qui dépose / récupère ce jour-là : le ponctuel remplace l'habituel
+function careFor(kid, date, kind) {
+  const d = ymd(date), dow = date.getDay();
+  const rows = (S.child_care || []).filter((c) => c.child_id === kid.id && c.kind === kind);
+  return rows.find((c) => c.on_date === d) || rows.find((c) => !c.on_date && (c.weekdays || []).map(Number).includes(dow)) || null;
+}
+const kidLogs = (kid) => (S.child_log || []).filter((l) => l.child_id === kid.id).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+const careLine = (c, kind) => c ? `<b>${minLabel(c.time_min)}</b> · ${c.who === S.me.id ? "moi" : esc(personName(c.who))}${c.place ? ` · ${esc(c.place)}` : ""}` : `<span class="muted">personne de prévu</span>`;
+
+/* Bloc de l'accueil : qui dépose, qui récupère */
+function blockKids() {
+  const list = kids(); if (!list.length) return "";
+  const today = new Date();
+  return `<div class="sect"><h2>Enfants</h2><a href="#enfants">Voir</a></div><div class="card kids-home">${list.map((k) => {
+    const dep = careFor(k, today, "depose"), rec = careFor(k, today, "recupere");
+    const sieste = kidLogs(k).find((l) => l.kind === "sieste" && !l.end_at && sameDay(new Date(l.at), today));
+    return `<a class="kh" href="#enfants" data-kid-go="${k.id}"><span class="kav" style="background:${esc(k.color)}">${esc(k.emoji)}</span>
+      <span class="kt"><b>${esc(k.name)}</b>${sieste ? ` <small class="pill">😴 sieste depuis ${khm(sieste.at)}</small>` : ""}
+      <small>${dep ? `🎒 ${minLabel(dep.time_min)} ${dep.who === S.me.id ? "moi" : esc(personName(dep.who))}` : ""}${dep && rec ? " · " : ""}${rec ? `🚗 ${minLabel(rec.time_min)} ${rec.who === S.me.id ? "moi" : esc(personName(rec.who))}` : ""}${!dep && !rec ? "Rien de prévu aujourd'hui" : ""}</small></span></a>`;
+  }).join("")}</div>`;
+}
+function bindKidsHome(root) {
+  $$("[data-kid-go]", root).forEach((a) => a.addEventListener("click", () => { S.kidId = a.dataset.kidGo; }));
+}
+
+/* Page Enfants */
+function viewKids() {
+  const list = kids(), k = curKid();
+  if (!k) return {
+    html: `<div class="top"><h1>Enfants</h1></div>
+      <div class="card kid-empty"><div class="big">👶</div><h2>Ajoute ton premier enfant</h2>
+      <p class="hint">Qui le dépose et qui le récupère, son journal (repas, sieste, médicaments), sa santé, ses tailles, ses souvenirs et les contacts utiles. Tout est partagé, et l'autre est prévenu au bon moment.</p>
+      <button class="btn" id="kid-add">Ajouter un enfant</button></div>`,
+    mount: (root) => { $("#kid-add", root).onclick = () => kidSheet(null); },
+  };
+  S.kidDay = S.kidDay || 0;
+  const day = startOfDay(new Date()); day.setDate(day.getDate() + S.kidDay);
+  const dep = careFor(k, day, "depose"), rec = careFor(k, day, "recupere");
+  const logs = kidLogs(k);
+  const todayLogs = logs.filter((l) => sameDay(new Date(l.at), new Date()) && !["souvenir", "mesure"].includes(l.kind));
+  const lastOf = (kind) => logs.find((l) => l.kind === kind);
+  const sieste = logs.find((l) => l.kind === "sieste" && !l.end_at && Date.now() - new Date(l.at) < 8 * 3600000);
+  const medoc = logs.find((l) => l.kind === "medoc" && Date.now() - new Date(l.at) < 24 * 3600000);
+  const mes = logs.filter((l) => l.kind === "mesure");
+  const lastT = mes.find((l) => l.data?.taille), lastP = mes.find((l) => l.data?.poids);
+  const souv = logs.filter((l) => l.kind === "souvenir");
+  const contacts = (S.child_contacts || []).filter((c) => !c.child_id || c.child_id === k.id).sort((a, b) => a.name.localeCompare(b.name));
+  const rdv = S.events.filter((e) => new Date(e.start_at) >= startOfDay(new Date()) && new RegExp(`\\b${k.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(e.title)).sort((a, b) => a.start_at.localeCompare(b.start_at)).slice(0, 3);
+  const bd = kidBirthdayIn(k.birth_date);
+  const sz = k.sizes || {};
+  const JOURS = [1, 2, 3, 4, 5, 6, 0];
+  const recur = (dow, kind) => (S.child_care || []).find((c) => c.child_id === k.id && c.kind === kind && !c.on_date && (c.weekdays || []).map(Number).includes(dow));
+  const wk = (c) => c ? `<b>${minLabel(c.time_min)}</b> ${avatar(S.members.find((m) => m.id === c.who), 18)}` : `<span class="muted">—</span>`;
+  const summary = [["repas", "Dernier repas"], ["couche", "Dernière couche"]].map(([kd, l]) => { const x = lastOf(kd); return x && Date.now() - new Date(x.at) < 24 * 3600000 ? `${l} ${ago(x.at)}` : ""; }).filter(Boolean).join(" · ");
+
+  const html = `
+    <div class="top"><div><h1>Enfants</h1></div><button class="icon-btn" id="kid-new" title="Ajouter un enfant" aria-label="Ajouter un enfant">${icon("plus", 20)}</button></div>
+    ${list.length > 1 ? `<div class="chips">${list.map((c) => `<button data-kid="${c.id}" class="${c.id === k.id ? "on" : ""}">${esc(c.emoji)} ${esc(c.name)}</button>`).join("")}</div>` : ""}
+    <div class="card kid-hero"><span class="kav big" style="background:${esc(k.color)}">${esc(k.emoji)}</span>
+      <div class="kt"><h2>${esc(k.name)}</h2><small>${esc(childAge(k.birth_date)) || "Date de naissance à ajouter"}${bd != null && bd <= 45 ? ` · ${bd === 0 ? "🎂 c'est son anniversaire !" : `🎂 anniversaire dans ${bd} j`}` : ""}</small></div>
+      <button class="mini-btn" id="kid-edit" aria-label="Modifier">${icon("edit", 17)}</button></div>
+
+    <div class="sect"><h2>Qui s'en occupe ?</h2></div>
+    ${segHTML("kday", [[0, "Aujourd'hui"], [1, "Demain"]], S.kidDay)}
+    <div class="card care">
+      <button class="row" data-care="depose"><span class="ci">🎒</span><span class="main"><span class="title">Dépose</span><span class="meta">${careLine(dep)}</span></span><span class="chev">›</span></button>
+      <button class="row" data-care="recupere"><span class="ci">🚗</span><span class="main"><span class="title">Récupère</span><span class="meta">${careLine(rec)}</span></span><span class="chev">›</span></button>
+    </div>
+    <div class="care-btns"><button class="btn" data-me="depose">Je dépose ${esc(k.name)}</button><button class="btn" data-me="recupere">Je récupère ${esc(k.name)}</button></div>
+
+    <div class="sect"><h2>Journal du jour</h2></div>
+    <div class="klog-btns">
+      ${["repas", "sieste", "couche", "bain", "medoc", "temp"].map((kd) => `<button data-log="${kd}" class="${kd === "sieste" && sieste ? "on" : ""}"><span>${KID_LOG[kd][0]}</span>${kd === "sieste" && sieste ? `Fin de sieste<small>depuis ${khm(sieste.at)}</small>` : KID_LOG[kd][1]}</button>`).join("")}
+    </div>
+    ${summary || medoc ? `<p class="hint kid-sum">${summary}${summary && medoc ? "<br>" : ""}${medoc ? `💊 Dernier médicament : <b>${esc(medoc.title || "médicament")}</b> à ${khm(medoc.at)} (${ago(medoc.at)})` : ""}</p>` : ""}
+    <div class="card">${todayLogs.length ? todayLogs.map((l) => `<button class="row klog" data-l="${l.id}"><span class="ci">${KID_LOG[l.kind]?.[0] || "📝"}</span><span class="main"><span class="title">${esc(l.title || KID_LOG[l.kind]?.[1] || "Note")}${l.kind === "temp" && l.data?.value ? ` · ${esc(String(l.data.value).replace(".", ","))} °C` : ""}${l.kind === "sieste" ? (l.end_at ? ` · ${khm(l.at)} → ${khm(l.end_at)}` : " · en cours") : ""}</span><span class="meta">${l.note ? esc(l.note) + " · " : ""}${esc(personName(l.created_by))}</span></span><span class="when">${khm(l.at)}</span></button>`).join("") : `<div class="empty">Rien de noté aujourd'hui. Un appui sur un bouton suffit.</div>`}</div>
+
+    <div class="sect"><h2>Garde de la semaine</h2><button class="link" id="week-edit">Modifier</button></div>
+    <div class="card week">
+      <div class="wrow head"><span></span><span>🎒 Dépose</span><span>🚗 Récupère</span></div>
+      ${JOURS.map((d) => { const a = recur(d, "depose"), b = recur(d, "recupere"); if ((d === 6 || d === 0) && !a && !b) return ""; return `<button class="wrow" data-wd="${d}"><span>${["Dim.", "Lun.", "Mar.", "Mer.", "Jeu.", "Ven.", "Sam."][d]}</span><span>${wk(a)}</span><span>${wk(b)}</span></button>`; }).join("")}
+    </div>
+    <p class="hint">Chaque matin, celui qui dépose ou récupère reçoit un rappel. Un changement ponctuel prévient tout de suite l'autre.</p>
+
+    <div class="sect"><h2>Santé</h2></div>
+    <div class="card">
+      ${[["Allergies", k.allergies], ["Médecin", k.doctor], ["Groupe sanguin", k.blood_type], ["À savoir", k.health_notes]].map(([l, v]) => `<button class="row kf" data-kedit="1"><span class="main"><span class="meta">${l}</span><span class="title">${v ? esc(v) : `<span class="muted">À compléter</span>`}</span></span></button>`).join("")}
+      <button class="row" id="mes-add"><span class="main"><span class="meta">Taille et poids</span><span class="title">${lastT || lastP ? `${lastT ? esc(lastT.data.taille) + " cm" : ""}${lastT && lastP ? " · " : ""}${lastP ? esc(String(lastP.data.poids).replace(".", ",")) + " kg" : ""} <small class="muted">· ${new Date((lastT || lastP).at).toLocaleDateString("fr-FR")}</small>` : `<span class="muted">Ajouter une mesure</span>`}</span></span><span class="chev">＋</span></button>
+      ${mes.length > 1 ? `<div class="mes-hist">${mes.slice(0, 6).map((m) => `<span>${new Date(m.at).toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "2-digit" })} : ${m.data.taille ? esc(m.data.taille) + " cm" : ""}${m.data.taille && m.data.poids ? ", " : ""}${m.data.poids ? esc(String(m.data.poids).replace(".", ",")) + " kg" : ""}</span>`).join("")}</div>` : ""}
+    </div>
+    ${rdv.length ? `<div class="card">${rdv.map((e) => eventRow(e, true)).join("")}</div>` : ""}
+    <button class="btn ghost" id="rdv-add">Ajouter un rendez-vous (médecin, vaccin…)</button>
+
+    <div class="sect"><h2>Tailles & besoins</h2></div>
+    <div class="card">
+      ${[["vetements", "Vêtements"], ["pointure", "Pointure"], ["couches", "Couches"]].map(([key, l]) => `<button class="row kf" data-kedit="1"><span class="main"><span class="meta">${l}</span><span class="title">${sz[key] ? esc(sz[key]) : `<span class="muted">À compléter</span>`}</span></span></button>`).join("")}
+    </div>
+    <div class="group-title">Il manque… (ajouté aux courses)</div>
+    <div class="suggest needs">${KID_NEEDS.map((n) => `<button data-need="${esc(n)}">＋ ${esc(n)}</button>`).join("")}</div>
+
+    <div class="sect"><h2>Souvenirs</h2><button class="link" id="souv-add">＋ Ajouter</button></div>
+    <div class="card">${souv.length ? souv.slice(0, S.kidAllSouv ? 99 : 4).map((l) => `<button class="row klog" data-l="${l.id}"><span class="ci">✨</span><span class="main"><span class="title">${esc(l.title || "Souvenir")}</span><span class="meta">${new Date(l.at).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" })}${k.birth_date ? ` · à ${esc(ageAt(k.birth_date, l.at))}` : ""}${l.note ? " · " + esc(l.note) : ""}</span></span></button>`).join("") : `<div class="empty">Premiers pas, premier mot, première dent… Note-les ici pour ne rien oublier.</div>`}
+      ${souv.length > 4 && !S.kidAllSouv ? `<button class="row more" id="souv-all">Voir les ${souv.length} souvenirs</button>` : ""}</div>
+
+    <div class="sect"><h2>Contacts utiles</h2><button class="link" id="ct-add">＋ Ajouter</button></div>
+    <div class="card">${contacts.length ? contacts.map((c) => `<div class="row ct"><div class="main" data-ct="${c.id}"><span class="title">${esc(c.name)}${c.can_pickup ? ` <small class="pill ok">peut récupérer</small>` : ""}</span><span class="meta">${esc(c.role || "")}${c.role && c.phone ? " · " : ""}${esc(c.phone || "")}</span></div>${c.phone ? `<a class="mini-btn" href="tel:${esc(c.phone.replace(/\s/g, ""))}" aria-label="Appeler">📞</a>` : ""}</div>`).join("") : `<div class="empty">Crèche, nounou, pédiatre, grands-parents…</div>`}</div>`;
+
+  return {
+    html,
+    fab: () => kidLogSheet(k, "note"),
+    mount(root) {
+      bindSegs(root);
+      $(`.seg[data-seg="kday"]`, root).addEventListener("change", () => { S.kidDay = +segVal(root, "kday"); render(); });
+      $$("[data-kid]", root).forEach((b) => (b.onclick = () => { S.kidId = b.dataset.kid; render(); }));
+      $("#kid-new", root).onclick = () => kidSheet(null);
+      $("#kid-edit", root).onclick = () => kidSheet(k);
+      $$("[data-kedit]", root).forEach((b) => (b.onclick = () => kidSheet(k)));
+      $$("[data-care]", root).forEach((b) => (b.onclick = () => careSheet(k, b.dataset.care, day)));
+      $$("[data-me]", root).forEach((b) => (b.onclick = () => careSheet(k, b.dataset.me, day, true)));
+      $$("[data-log]", root).forEach((b) => (b.onclick = async () => {
+        const kd = b.dataset.log;
+        if (kd === "sieste" && sieste) return safe(() => api.update("child_log", sieste.id, { end_at: new Date().toISOString() }), `😴 Sieste terminée (${Math.round((Date.now() - new Date(sieste.at)) / 60000)} min)`);
+        if (["medoc", "temp"].includes(kd)) return kidLogSheet(k, kd);
+        await safe(() => api.insert("child_log", { household_id: S.household.id, child_id: k.id, kind: kd, at: new Date().toISOString(), data: {} }), `${KID_LOG[kd][0]} ${KID_LOG[kd][1]} noté${kd === "sieste" ? "e" : ""} à ${khm(new Date())}`);
+      }));
+      $$("[data-l]", root).forEach((b) => (b.onclick = () => kidLogSheet(k, null, (S.child_log || []).find((l) => l.id === b.dataset.l))));
+      $$("[data-wd]", root).forEach((b) => (b.onclick = () => weekSheet(k, +b.dataset.wd)));
+      $("#week-edit", root).onclick = () => weekSheet(k, 1);
+      $("#mes-add", root).onclick = () => kidLogSheet(k, "mesure");
+      $("#rdv-add", root).onclick = () => eventSheet(null, null, { title: `🩺 ${k.name} — ` });
+      $("#souv-add", root).onclick = () => kidLogSheet(k, "souvenir");
+      $("#souv-all", root)?.addEventListener("click", () => { S.kidAllSouv = true; render(); });
+      $$("[data-need]", root).forEach((b) => (b.onclick = async () => {
+        const lid = S.listId || [...S.shopping_lists].sort((a, c) => a.position - c.position)[0]?.id;
+        if (!lid) return toast("Crée d'abord une liste de courses");
+        let name = b.dataset.need; if (name === "Couches" && sz.couches) name = `Couches ${/^\d/.test(sz.couches) ? "taille " : ""}${sz.couches}`;
+        bumpFrequent(name);
+        await safe(() => api.insert("shopping_items", { household_id: S.household.id, list_id: lid, name, qty: null, category: "👶 Bébé & animaux", checked: false }), `🛒 ${name} ajouté aux courses`);
+      }));
+      $("#ct-add", root).onclick = () => contactSheet(null, k);
+      $$("[data-ct]", root).forEach((b) => (b.onclick = () => contactSheet((S.child_contacts || []).find((c) => c.id === b.dataset.ct), k)));
+    },
+  };
+}
+function ageAt(birth, at) {
+  const d = new Date(birth + "T12:00"), n = new Date(at);
+  let m = (n.getFullYear() - d.getFullYear()) * 12 + n.getMonth() - d.getMonth(); if (n.getDate() < d.getDate()) m--;
+  if (m < 1) return "quelques semaines"; if (m < 24) return `${m} mois`;
+  const y = Math.floor(m / 12), r = m % 12; return `${y} ans${r ? ` et ${r} mois` : ""}`;
+}
+const timeInput = (min) => (min == null ? "" : `${pad(Math.floor(min / 60))}:${pad(min % 60)}`);
+const readTime = (v) => { const m = /^(\d{1,2}):(\d{2})/.exec(v || ""); return m ? +m[1] * 60 + +m[2] : null; };
+const whoSeg = (name, val) => segHTML(name, S.members.map((m) => [m.id, m.id === S.me.id ? "Moi" : esc(m.display_name)]), val);
+
+/* Fiche enfant */
+function kidSheet(k) {
+  let emoji = k?.emoji || "👶", color = k?.color || KID_COLORS[kids().length % KID_COLORS.length];
+  const sz = k?.sizes || {};
+  openSheet(`<h3>${k ? `Fiche de ${esc(k.name)}` : "Nouvel enfant"}</h3>
+    <label class="f">Prénom</label><input id="k-name" value="${esc(k?.name || "")}" autocomplete="off">
+    <label class="f">Date de naissance</label><input id="k-birth" type="date" value="${esc(k?.birth_date || "")}">
+    <label class="f">Icône</label><div class="emojis">${KID_EMOJI.map((e) => `<button type="button" data-em="${e}" class="${e === emoji ? "on" : ""}">${e}</button>`).join("")}</div>
+    <label class="f">Couleur</label><div class="colors">${KID_COLORS.map((c) => `<button type="button" data-co="${c}" class="${c === color ? "on" : ""}" style="background:${c}"></button>`).join("")}</div>
+    <div class="group-title">Santé</div>
+    <label class="f">Allergies</label><input id="k-all" value="${esc(k?.allergies || "")}" placeholder="Aucune connue">
+    <label class="f">Médecin / pédiatre</label><input id="k-doc" value="${esc(k?.doctor || "")}" placeholder="Dr Martin · 02 99 …">
+    <label class="f">Groupe sanguin</label><input id="k-blood" value="${esc(k?.blood_type || "")}" placeholder="O+">
+    <label class="f">À savoir</label><textarea id="k-notes" rows="2" placeholder="Traitement, doudou, habitudes…">${esc(k?.health_notes || "")}</textarea>
+    <div class="group-title">Tailles</div>
+    <label class="f">Vêtements</label><input id="k-vet" value="${esc(sz.vetements || "")}" placeholder="24 mois">
+    <label class="f">Pointure</label><input id="k-pt" value="${esc(sz.pointure || "")}" placeholder="22">
+    <label class="f">Couches</label><input id="k-co" value="${esc(sz.couches || "")}" placeholder="5">
+    <button class="btn" id="k-save">${k ? "Enregistrer" : "Ajouter"}</button>
+    ${k ? `<button class="btn danger" id="k-del">Supprimer ${esc(k.name)} et tout son suivi</button>` : ""}`, (r) => {
+    $$("[data-em]", r).forEach((b) => (b.onclick = () => { emoji = b.dataset.em; $$("[data-em]", r).forEach((x) => x.classList.toggle("on", x === b)); }));
+    $$("[data-co]", r).forEach((b) => (b.onclick = () => { color = b.dataset.co; $$("[data-co]", r).forEach((x) => x.classList.toggle("on", x === b)); }));
+    if (!k) setTimeout(() => $("#k-name", r)?.focus(), 200);
+    $("#k-save", r).onclick = async () => {
+      const name = $("#k-name", r).value.trim(); if (!name) return toast("Indique le prénom");
+      const v = (id) => $(id, r).value.trim() || null;
+      const row = { name, birth_date: v("#k-birth"), emoji, color, allergies: v("#k-all"), doctor: v("#k-doc"), blood_type: v("#k-blood"), health_notes: v("#k-notes"),
+        sizes: { ...sz, vetements: v("#k-vet"), pointure: v("#k-pt"), couches: v("#k-co") } };
+      closeSheet();
+      if (k) await safe(() => api.update("children", k.id, row), "Fiche enregistrée");
+      else { const x = await safe(() => api.insert("children", { household_id: S.household.id, position: kids().length, ...row }), `${emoji} ${name} ajouté`); if (x) S.kidId = x.id; location.hash = "enfants"; }
+    };
+    $("#k-del", r)?.addEventListener("click", async () => {
+      if (!confirm(`Supprimer ${k.name} et tout son suivi (journal, garde, souvenirs) ?`)) return;
+      closeSheet(); await safe(() => api.remove("children", k.id), "Supprimé");
+    });
+  });
+}
+
+/* « Je récupère Léo à 17h » : ponctuel, prévient l'autre tout de suite */
+function careSheet(k, kind, day, meFirst = false) {
+  const cur = careFor(k, day, kind);
+  const one = (S.child_care || []).find((c) => c.child_id === k.id && c.kind === kind && c.on_date === ymd(day));
+  const who = meFirst ? S.me.id : cur?.who || S.me.id;
+  const now = new Date(); const nowMin = Math.ceil((now.getHours() * 60 + now.getMinutes()) / 5) * 5;
+  const t0 = cur?.time_min ?? (kind === "depose" ? 510 : 1020);
+  const quick = [...new Set([sameDay(day, now) && nowMin < 1440 ? nowMin : null, t0, kind === "depose" ? 480 : 990, kind === "depose" ? 540 : 1050, kind === "depose" ? 570 : 1080].filter((x) => x != null))].sort((a, b) => a - b);
+  const places = [...new Set((S.child_care || []).filter((c) => c.child_id === k.id && c.place).map((c) => c.place))].slice(0, 4);
+  openSheet(`<h3>${kind === "depose" ? "🎒 Qui dépose" : "🚗 Qui récupère"} ${esc(k.name)} ?</h3>
+    <p class="hint" style="margin-top:0">${esc(relDay(day))}${!one && cur ? ` · d'habitude : ${minLabel(cur.time_min)}, ${cur.who === S.me.id ? "moi" : esc(personName(cur.who))}` : ""}</p>
+    <label class="f">Qui ?</label>${whoSeg("who", who)}
+    <label class="f">À quelle heure ?</label>
+    <div class="suggest qtimes">${quick.map((m) => `<button type="button" data-t="${m}" class="${m === t0 ? "on" : ""}">${m === nowMin && sameDay(day, now) ? "Maintenant" : minLabel(m)}</button>`).join("")}</div>
+    <input id="c-time" type="time" value="${timeInput(t0)}" step="300">
+    <label class="f">Où ? (facultatif)</label><input id="c-place" value="${esc(cur?.place || "")}" placeholder="Crèche, école, nounou…" list="c-places">
+    <datalist id="c-places">${places.map((p) => `<option value="${esc(p)}">`).join("")}</datalist>
+    <button class="btn" id="c-save">Enregistrer et prévenir</button>
+    ${one ? `<button class="btn ghost" id="c-del">Annuler ce changement${(S.child_care || []).some((c) => c.child_id === k.id && c.kind === kind && !c.on_date && (c.weekdays || []).map(Number).includes(day.getDay())) ? " (revenir à l'habituel)" : ""}</button>` : ""}`, (r) => {
+    bindSegs(r);
+    $$("[data-t]", r).forEach((b) => (b.onclick = () => { $("#c-time", r).value = timeInput(+b.dataset.t); $$("[data-t]", r).forEach((x) => x.classList.toggle("on", x === b)); }));
+    $("#c-save", r).onclick = async () => {
+      const time_min = readTime($("#c-time", r).value); if (time_min == null) return toast("Choisis une heure");
+      const row = { who: segVal(r, "who"), time_min, place: $("#c-place", r).value.trim() || null };
+      closeSheet();
+      const msg = `${row.who === S.me.id ? "C'est noté" : `${personName(row.who)} est prévenu(e)`}`;
+      if (one) await safe(() => api.update("child_care", one.id, row), msg);
+      else await safe(() => api.insert("child_care", { household_id: S.household.id, child_id: k.id, kind, on_date: ymd(day), weekdays: null, ...row }), row.who === S.me.id && S.partner ? `${S.partner.display_name} est prévenu(e)` : msg);
+    };
+    $("#c-del", r)?.addEventListener("click", async () => { closeSheet(); await safe(() => api.remove("child_care", one.id), "Changement annulé"); });
+  });
+}
+
+/* Garde habituelle : un jour de la semaine */
+function weekSheet(k, dow) {
+  const JN = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
+  const rec = (kind) => (S.child_care || []).find((c) => c.child_id === k.id && c.kind === kind && !c.on_date && (c.weekdays || []).map(Number).includes(dow));
+  const a = rec("depose"), b = rec("recupere");
+  const part = (kind, c, lbl) => `<div class="group-title">${lbl}</div>
+    <label class="switch nrow"><span>Quelqu'un ${kind === "depose" ? "le dépose" : "le récupère"} ce jour-là</span><input type="checkbox" id="on-${kind}" ${c || !(a || b) ? "checked" : ""}></label>
+    <div class="wpart" id="p-${kind}">${whoSeg("w-" + kind, c?.who || S.me.id)}<input id="t-${kind}" type="time" step="300" value="${timeInput(c?.time_min ?? (kind === "depose" ? 510 : 1020))}"></div>`;
+  openSheet(`<h3>Garde du ${JN[dow]}</h3>
+    <div class="seg" data-seg="wd">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<button type="button" data-v="${d}" class="${d === dow ? "on" : ""}">${["Di", "Lu", "Ma", "Me", "Je", "Ve", "Sa"][d]}</button>`).join("")}</div>
+    ${part("depose", a, "🎒 Dépose")}${part("recupere", b, "🚗 Récupère")}
+    <label class="switch nrow"><span>Appliquer à tous les jours de semaine (lun.–ven.)</span><input type="checkbox" id="w-all"></label>
+    <button class="btn" id="w-save">Enregistrer</button>`, (r) => {
+    bindSegs(r);
+    $(`.seg[data-seg="wd"]`, r).addEventListener("change", () => { closeSheet(); setTimeout(() => weekSheet(k, +segVal(r, "wd")), 220); });
+    const sync = () => ["depose", "recupere"].forEach((kd) => ($(`#p-${kd}`, r).style.display = $(`#on-${kd}`, r).checked ? "" : "none"));
+    $$("[type=checkbox][id^=on-]", r).forEach((c) => (c.onchange = sync)); sync();
+    $("#w-save", r).onclick = async () => {
+      const days = $("#w-all", r).checked ? [1, 2, 3, 4, 5] : [dow];
+      closeSheet();
+      for (const kind of ["depose", "recupere"]) {
+        const on = $(`#on-${kind}`, r).checked, who = segVal(r, "w-" + kind), time_min = readTime($(`#t-${kind}`, r).value);
+        for (const d of days) {
+          // une ligne par jour et par sens : on retire ce jour des lignes existantes, puis on recrée
+          for (const c of (S.child_care || []).filter((c) => c.child_id === k.id && c.kind === kind && !c.on_date && (c.weekdays || []).map(Number).includes(d))) {
+            const rest = c.weekdays.map(Number).filter((x) => x !== d);
+            if (rest.length) await api.update("child_care", c.id, { weekdays: rest }); else await api.remove("child_care", c.id);
+          }
+        }
+        if (on && time_min != null) await safe(() => api.insert("child_care", { household_id: S.household.id, child_id: k.id, kind, who, time_min, on_date: null, weekdays: days, place: null }));
+      }
+      toast("Garde enregistrée");
+    };
+  });
+}
+
+/* Journal : médicament, température, mesure, souvenir, note (et modification) */
+function kidLogSheet(k, kind, l = null) {
+  kind = l?.kind || kind;
+  const [ic, lbl] = KID_LOG[kind] || KID_LOG.note;
+  const at = l ? new Date(l.at) : new Date();
+  const meds = [...new Set(kidLogs(k).filter((x) => x.kind === "medoc" && x.title).map((x) => x.title))].slice(0, 5);
+  const titlePh = { medoc: "Doliprane, Advil…", souvenir: "Premiers pas, premier mot…", note: "Ce que tu veux noter", repas: "Purée, biberon 210 ml…", couche: "", bain: "", sieste: "" }[kind] ?? "";
+  openSheet(`<h3>${ic} ${l ? lbl : { medoc: "Médicament donné", temp: "Température", mesure: "Nouvelle mesure", souvenir: "Nouveau souvenir", note: "Noter quelque chose" }[kind] || lbl} · ${esc(k.name)}</h3>
+    ${kind === "temp" ? `<label class="f">Température (°C)</label><input id="g-val" inputmode="decimal" value="${esc(l?.data?.value || "")}" placeholder="37,5">` : ""}
+    ${kind === "mesure" ? `<label class="f">Taille (cm)</label><input id="g-ta" inputmode="decimal" value="${esc(l?.data?.taille || "")}">
+      <label class="f">Poids (kg)</label><input id="g-po" inputmode="decimal" value="${esc(l?.data?.poids || "")}">` : ""}
+    ${!["temp", "mesure"].includes(kind) ? `<label class="f">${kind === "medoc" ? "Médicament" : kind === "souvenir" ? "Quoi ?" : "Titre"}</label><input id="g-title" value="${esc(l?.title || "")}" placeholder="${esc(titlePh)}">
+      ${kind === "medoc" && meds.length ? `<div class="suggest">${meds.map((m) => `<button type="button" data-med="${esc(m)}">${esc(m)}</button>`).join("")}</div>` : ""}` : ""}
+    <label class="f">${kind === "medoc" ? "Dose" : "Détail"} (facultatif)</label><input id="g-note" value="${esc(l?.note || "")}" placeholder="${kind === "medoc" ? "2,5 ml, 1 dose-poids…" : ""}">
+    <label class="f">${kind === "souvenir" || kind === "mesure" ? "Date" : "Heure"}</label>
+    ${kind === "souvenir" || kind === "mesure" ? `<input id="g-date" type="date" value="${ymd(at)}">` : `<input id="g-time" type="time" value="${timeInput(at.getHours() * 60 + at.getMinutes())}">`}
+    ${kind === "sieste" && l ? `<label class="f">Fin</label><input id="g-end" type="time" value="${l.end_at ? timeInput(new Date(l.end_at).getHours() * 60 + new Date(l.end_at).getMinutes()) : ""}">` : ""}
+    <button class="btn" id="g-save">${l ? "Enregistrer" : "Noter"}</button>
+    ${l ? `<button class="btn danger" id="g-del">Supprimer</button>` : ""}`, (r) => {
+    $$("[data-med]", r).forEach((b) => (b.onclick = () => ($("#g-title", r).value = b.dataset.med)));
+    $("#g-save", r).onclick = async () => {
+      const g = (id) => $(id, r)?.value.trim() || null;
+      let when = new Date(at);
+      if ($("#g-date", r)) { const d = g("#g-date"); if (d) when = new Date(d + "T12:00"); }
+      if ($("#g-time", r)) { const t = readTime(g("#g-time")); if (t != null) when.setHours(Math.floor(t / 60), t % 60, 0, 0); }
+      const row = { title: g("#g-title"), note: g("#g-note"), at: when.toISOString(), data: { ...(l?.data || {}) } };
+      if (kind === "temp") { const v = parseFloat(String(g("#g-val") || "").replace(",", ".")); if (!v) return toast("Indique la température"); row.data.value = v; }
+      if (kind === "mesure") { const ta = g("#g-ta"), po = g("#g-po"); if ((ta && !parseFloat(ta.replace(",", "."))) || (po && !parseFloat(po.replace(",", ".")))) return toast("Nombre non reconnu"); if (!ta && !po) return toast("Indique la taille ou le poids"); row.data = { taille: ta ? parseFloat(ta.replace(",", ".")) : null, poids: po ? parseFloat(po.replace(",", ".")) : null }; }
+      if ($("#g-end", r)) { const t = readTime(g("#g-end")); if (t != null) { const e = new Date(when); e.setHours(Math.floor(t / 60), t % 60, 0, 0); row.end_at = e.toISOString(); } }
+      if (kind === "souvenir" && !row.title) return toast("Décris le souvenir en quelques mots");
+      closeSheet();
+      if (l) await safe(() => api.update("child_log", l.id, row), "Enregistré");
+      else await safe(() => api.insert("child_log", { household_id: S.household.id, child_id: k.id, kind, ...row }), kind === "medoc" ? "💊 Noté, l'autre est prévenu(e)" : kind === "souvenir" ? "✨ Souvenir ajouté" : "Noté");
+    };
+    $("#g-del", r)?.addEventListener("click", async () => { closeSheet(); await safe(() => api.remove("child_log", l.id), "Supprimé"); });
+  });
+}
+
+/* Contacts utiles */
+function contactSheet(c, k) {
+  openSheet(`<h3>${c ? "Modifier le contact" : "Nouveau contact"}</h3>
+    <label class="f">Nom</label><input id="t-name" value="${esc(c?.name || "")}" placeholder="Crèche Les Lutins, Mamie…">
+    <label class="f">Rôle</label><input id="t-role" value="${esc(c?.role || "")}" placeholder="Crèche, nounou, pédiatre, grand-mère…">
+    <label class="f">Téléphone</label><input id="t-phone" type="tel" value="${esc(c?.phone || "")}">
+    <label class="f">Note</label><input id="t-notes" value="${esc(c?.notes || "")}" placeholder="Horaires, adresse, code du portail…">
+    <label class="switch nrow"><span>Peut récupérer ${esc(k.name)}</span><input type="checkbox" id="t-pick" ${c?.can_pickup ? "checked" : ""}></label>
+    ${kids().length > 1 ? `<label class="switch nrow"><span>Pour tous les enfants</span><input type="checkbox" id="t-all" ${!c || !c.child_id ? "checked" : ""}></label>` : ""}
+    ${c?.notes ? `<p class="hint">${esc(c.notes)}</p>` : ""}
+    <button class="btn" id="t-save">Enregistrer</button>
+    ${c ? `<button class="btn danger" id="t-del">Supprimer</button>` : ""}`, (r) => {
+    $("#t-save", r).onclick = async () => {
+      const name = $("#t-name", r).value.trim(); if (!name) return toast("Indique un nom");
+      const all = $("#t-all", r) ? $("#t-all", r).checked : true;
+      const row = { name, role: $("#t-role", r).value.trim() || null, phone: $("#t-phone", r).value.trim() || null, notes: $("#t-notes", r).value.trim() || null, can_pickup: $("#t-pick", r).checked, child_id: all ? null : k.id };
+      closeSheet();
+      if (c) await safe(() => api.update("child_contacts", c.id, row), "Contact enregistré");
+      else await safe(() => api.insert("child_contacts", { household_id: S.household.id, ...row }), "Contact ajouté");
+    };
+    $("#t-del", r)?.addEventListener("click", async () => { closeSheet(); await safe(() => api.remove("child_contacts", c.id), "Contact supprimé"); });
+  });
+}
+
 /* ---------- Plus ---------- */
 function viewPlus() {
   const unread = unreadNotes();
@@ -1356,12 +1736,13 @@ function viewPlus() {
   const house = S.tasks.filter((t) => t.category === "maison" && !t.done).length;
   const vault = (S.vault_items || []).length;
   const soon = visibleDates().filter((d) => daysUntil(nextOcc(d)) <= 14).length;
-  const TILE_COLOR = { mots: "#D9542F", moments: "#5B4FE0", maison: "#2E9E62", coffre: "#8E8E93", agendas: "#1E7BE6", raccourcis: "#0A84FF", recherche: "#636366", activite: "#FF9500", listes: "#34C759", sauvegarde: "#5856D6", notifications: "#FF3B30", reglages: "#8E8E93", planning: "#1E7BE6" };
+  const TILE_COLOR = { mots: "#D9542F", moments: "#5B4FE0", maison: "#2E9E62", coffre: "#8E8E93", agendas: "#1E7BE6", raccourcis: "#0A84FF", recherche: "#636366", activite: "#FF9500", listes: "#34C759", sauvegarde: "#5856D6", notifications: "#FF3B30", reglages: "#8E8E93", planning: "#1E7BE6", enfants: "#F59F00" };
   const tile = (href, _e, title, sub, badge) => `<a class="tile" href="#${href}"><span class="ic" style="background:${TILE_COLOR[href] || "#8E8E93"}">${icon(ROUTE_ICON[href] || "dots", 18, 2.1)}</span><span class="tx"><b>${title}</b><small>${sub}</small></span>${badge ? `<i class="badge">${badge}</i>` : ""}<span class="chev">${icon("chev", 16, 2.2)}</span></a>`;
   return {
     html: `<div class="top"><h1>Plus</h1></div>
       <div class="tiles">
         ${tile("planning", "", "Planning", "Qui est où, départs et retours")}
+        ${tile("enfants", "👶", "Enfants", kids().length ? kids().map((k) => k.name).join(", ") : "Garde, journal, santé, souvenirs")}
         ${tile("mots", "💌", "Petits mots", unread ? `${unread} non lu${unread > 1 ? "s" : ""}` : "Le tableau du frigo", unread)}
         ${tile("moments", "💞", "Moments à deux", `${wishes} envie${wishes > 1 ? "s" : ""}${soon ? ` · ${soon} date${soon > 1 ? "s" : ""} proche${soon > 1 ? "s" : ""}` : ""}`)}
         ${tile("maison", "🏠", "Rappels maison", `${house} rappel${house > 1 ? "s" : ""}`)}
@@ -1892,7 +2273,7 @@ function checklistSheet(l) {
 /* Version 1.3 : sauvegarde, export, restauration                      */
 /* ------------------------------------------------------------------ */
 const LAST_BACKUP = "nousdeux-derniere-sauvegarde";
-const BACKUP_TABLES = ["shopping_lists", "shopping_items", "events", "tasks", "vault_items", "wishes", "special_dates", "love_notes", "checklists", "checklist_items", "schedule_blocks", "shopping_favorites"];
+const BACKUP_TABLES = ["shopping_lists", "shopping_items", "events", "tasks", "vault_items", "wishes", "special_dates", "love_notes", "checklists", "checklist_items", "schedule_blocks", "shopping_favorites", "children", "child_care", "child_log", "child_contacts"];
 const backupOld = () => { const d = store.get(LAST_BACKUP, null); return !d || Date.now() - new Date(d) > 30 * 864e5; };
 const backupLate = () => !api?.demo && backupOld();
 function backupLabel() { const d = store.get(LAST_BACKUP, null); return d ? `Dernière : ${ago(d)}` : "Jamais faite"; }
@@ -1999,7 +2380,7 @@ function viewBackup() {
 }
 
 function restoreSheet(data) {
-  const labels = { shopping_lists: "Listes de courses", shopping_items: "Articles", events: "Événements", tasks: "Tâches", vault_items: "Fiches du coffre", wishes: "Envies", special_dates: "Dates importantes", love_notes: "Petits mots", checklists: "Listes modèles", checklist_items: "Éléments de listes", shopping_favorites: "Achats fréquents" };
+  const labels = { shopping_lists: "Listes de courses", shopping_items: "Articles", events: "Événements", tasks: "Tâches", vault_items: "Fiches du coffre", wishes: "Envies", special_dates: "Dates importantes", love_notes: "Petits mots", checklists: "Listes modèles", checklist_items: "Éléments de listes", shopping_favorites: "Achats fréquents", children: "Enfants", child_care: "Garde des enfants", child_log: "Journal des enfants", child_contacts: "Contacts utiles" };
   openSheet(`<h3>Restaurer cette sauvegarde ?</h3>
     <p class="hint">Faite le ${esc(fmtDMY.format(new Date(data.exported_at)))} · foyer « ${esc(data.household?.name || "?")} »</p>
     <div class="card" style="box-shadow:none;background:var(--bg)">${BACKUP_TABLES.map((t) => `<div class="switch"><span>${labels[t]}</span><b>${(data.tables[t] || []).length}</b></div>`).join("")}</div>
@@ -2452,6 +2833,8 @@ function viewPlanning() {
       ${evs.map((e) => { const d0 = new Date(e.start_at), st = d0.getHours() * 60 + d0.getMinutes(), en = e.end_at ? new Date(e.end_at).getHours() * 60 + new Date(e.end_at).getMinutes() : st + 60;
         const top = (Math.max(st, h0 * 60) - h0 * 60) * PX, hh = Math.max(18, (Math.min(en, h1 * 60) - Math.max(st, h0 * 60)) * PX);
         return en <= h0 * 60 || st >= h1 * 60 ? "" : `<div class="pevent" style="top:${top}px;height:${Math.max(16, (Math.min(en, h1 * 60) - Math.max(st, h0 * 60)) * PX)}px"><time>${minLabel(st)}</time> ${esc(e.title)}</div>`; }).join("")}
+      ${kids().flatMap((kd) => ["depose", "recupere"].map((kind) => { const c = careFor(kd, day, kind); if (!c || c.who !== p.id || c.time_min < h0 * 60 || c.time_min >= h1 * 60) return "";
+        return `<div class="pkid" style="top:${(c.time_min - h0 * 60) * PX - 8}px;--c:${esc(kd.color)}" title="${kind === "depose" ? "Dépose" : "Récupère"} ${esc(kd.name)}">${kind === "depose" ? "🎒" : "🚗"} <time>${minLabel(c.time_min)}</time> ${esc(kd.name)}</div>`; })).join("")}
       ${bl.map((b) => { const [ic, , , color] = PLAN_KINDS[b.kind] || PLAN_KINDS.autre;
         const st = Math.max(b.start_min, h0 * 60), en = Math.min(b.end_min, h1 * 60); if (en <= st) return "";
         const i = pos.get(b.id), top = Math.max((st - h0 * 60) * PX, laneBottom[i] || 0);
@@ -2855,10 +3238,10 @@ const NOTIF_LOOK = {
   taches_faites: ["#69db7c", "#2b8a3e"], relances: ["#ffd43b", "#f08c00"], agenda: ["#6e9bff", "#8f5cf6"],
   rappels: ["#ff8787", "#c92a2a"], envies: ["#ffe066", "#f59f00"], dates: ["#f783ac", "#ae3ec9"],
   coffre: ["#a9b4c2", "#5c6b7a"], matin: ["#ffd43b", "#ff922b"], rapides: ["#4dabf7", "#1971c2"],
-  planning: ["#63e6be", "#0ca678"], test: ["#ff6b9d", "#7c5cff"],
+  planning: ["#63e6be", "#0ca678"], enfants: ["#ffd43b", "#f59f00"], test: ["#ff6b9d", "#7c5cff"],
 };
 const NOTIF_PAGE = { courses: "courses", mots: "mots", taches_confiees: "taches", taches_faites: "taches", relances: "taches",
-  agenda: "agenda", rappels: "agenda", envies: "moments", dates: "moments", coffre: "coffre", planning: "planning" };
+  agenda: "agenda", rappels: "agenda", envies: "moments", dates: "moments", coffre: "coffre", planning: "planning", enfants: "enfants" };
 function showBanner({ title, body, kind = "test", page, to }) {
   if (!NOTIF_LOOK[kind]) kind = "test";
   const root = $("#banner-root") || document.body.appendChild(Object.assign(document.createElement("div"), { id: "banner-root" }));
@@ -2895,12 +3278,13 @@ function notifSample(kind, qui = S.partner?.display_name || "Camille") {
     matin: [`☀️ Bonjour ${S.me?.display_name || qui}`, "17h30 Rendez-vous banque\n1 tâche · 8 articles à acheter"],
     rapides: [`🚗 ${qui} est en route`, "J'arrive vers 18h20"],
     planning: ["🕒 Yoga", `Chaque vendredi, 19h00–20h00 · planning de ${qui}`],
+    enfants: [`🚗 ${qui} récupère ${kids()[0]?.name || "Léo"}`, "Aujourd'hui à 17h00 · Crèche"],
     test: ["🔔 Notifications activées", "Tout fonctionne sur ce téléphone"],
   }[kind] || ["🔔 Notifications activées", "Tout fonctionne sur ce téléphone"];
   return { title: X[0], body: X[1] };
 }
 const NOTIF_LABEL = { courses: "Courses", mots: "Petit mot", taches_confiees: "Tâche confiée", taches_faites: "Tâche faite", relances: "Relance",
-  agenda: "Agenda", rappels: "Rappel", envies: "Envie", dates: "Date", coffre: "Coffre", matin: "Matin", rapides: "En route", planning: "Planning", test: "Essai" };
+  agenda: "Agenda", rappels: "Rappel", envies: "Envie", dates: "Date", coffre: "Coffre", matin: "Matin", rapides: "En route", planning: "Planning", enfants: "Enfants", test: "Essai" };
 function previewHTML(kind, os) {
   const x = notifSample(kind);
   const body = esc(x.body).replace(/\n/g, "<br>");
@@ -2943,6 +3327,7 @@ function bindPreview(root) {
 /* Section Notifications : je choisis ce que je reçois                 */
 /* ------------------------------------------------------------------ */
 const NOTIF_OTHER = [
+  ["enfants", "👶", "dépose ou récupère un enfant, donne un médicament, note un souvenir"],
   ["courses", "🛒", "ajoute une course"],
   ["agenda", "📅", "ajoute un événement à l'agenda"],
   ["taches_confiees", "📝", "me confie une tâche (ou une tâche pour nous deux)"],
@@ -3294,7 +3679,7 @@ window.NousDeux = { S, get api() { return api; } }; // pratique pour déboguer
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "3.1.0";
+const APP_VERSION = "3.2.0";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;
