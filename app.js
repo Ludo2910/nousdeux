@@ -507,11 +507,42 @@ function whoOptions() {
 /* ------------------------------------------------------------------ */
 /* Rendu principal                                                     */
 /* ------------------------------------------------------------------ */
+/* ---------- v3 : icônes au trait (plus d'emoji dans l'interface) ---------- */
+const SVG = {
+  home: '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+  cal: '<rect x="3" y="5" width="18" height="16" rx="2.5"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  cart: '<path d="M3 4h2l2.4 11.2a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.5L21 8H6.2"/><circle cx="10" cy="20" r="1.3"/><circle cx="17" cy="20" r="1.3"/>',
+  check: '<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="M8 12.5l3 3 5-6"/>',
+  dots: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  note: '<path d="M4 5h16v11H9l-5 4z"/>',
+  heart: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
+  house: '<path d="M4 10.5L12 4l8 6.5V20H4z"/><path d="M10 20v-5h4v5"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  phone: '<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/>',
+  list: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>',
+  bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/>',
+  pulse: '<path d="M3 12h4l3-7 4 14 3-7h4"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>',
+  save: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7 7 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  car: '<path d="M5 16v-5l2-5h10l2 5v5M5 16h14M6 16v2.5M18 16v2.5"/><circle cx="8.5" cy="13.2" r=".9"/><circle cx="15.5" cy="13.2" r=".9"/>',
+  edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
+  lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  chev: '<path d="M9 6l6 6-6 6"/>',
+  send: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+};
+const icon = (n, size = 22, w = 1.9) => `<svg class="ico" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SVG[n] || ""}</svg>`;
+const ROUTE_ICON = { accueil: "home", agenda: "cal", taches: "check", courses: "cart", plus: "dots", mots: "note", moments: "heart", maison: "house", coffre: "folder", raccourcis: "phone", listes: "list", notifications: "bell", activite: "pulse", recherche: "search", sauvegarde: "save", reglages: "gear", agendas: "cal", planning: "clock" };
+const initial = (p) => esc((p?.display_name || "?").trim().charAt(0).toUpperCase());
+const avatar = (p, size = 32) => `<span class="avatar" style="width:${size}px;height:${size}px;font-size:${Math.round(size * 0.42)}px;background:${esc(p?.color || "#8e8e93")}">${initial(p)}</span>`;
+
 const ROUTES = {
-  accueil: { icon: "🏠", label: "Accueil", view: viewHome },
+  accueil: { icon: "🏠", label: "Aujourd'hui", view: viewHome },
   agenda: { icon: "📅", label: "Agenda", view: viewAgenda },
-  taches: { icon: "✅", label: "Tâches", view: viewTasks },
   courses: { icon: "🛒", label: "Courses", view: viewShopping },
+  taches: { icon: "✅", label: "Tâches", view: viewTasks },
   plus: { icon: "☰", label: "Plus", view: viewPlus },
   mots: { icon: "💌", label: "Petits mots", view: viewNotes, hidden: true, parent: "plus" },
   moments: { icon: "💞", label: "Moments", view: viewMoments, hidden: true, parent: "plus" },
@@ -531,20 +562,26 @@ const route = () => (ROUTES[location.hash.slice(1)] ? location.hash.slice(1) : "
 // Pages affichées en plus dans la barre latérale sur ordinateur
 const SIDE_EXTRA = ["planning", "mots", "moments", "maison", "listes", "coffre", "notifications", "reglages"];
 
+// v3 : retire l'emoji placé au début des titres (h1, h2, h3, intertitres)
+const EMOJI_LEAD = /^(?:\s|\p{Extended_Pictographic}|\u{FE0F}|\u{200D}|[\u{1F1E6}-\u{1F1FF}])+/u;
+function sober(html) {
+  return html.replace(/(<(h1|h2|h3)\b[^>]*>|<div class="group-title[^"]*"[^>]*>)([^<]*)/g, (m, open, _t, txt) => open + txt.replace(EMOJI_LEAD, ""));
+}
 function render() {
   const r = route();
   const y = window.scrollY;
   const keepScroll = render.last === r;
   if (r !== "mots" && S.revealedNotes?.size) S.revealedNotes.clear();
   render.last = r;
-  const { html, fab, mount } = ROUTES[r].view();
+  let { html, fab, mount } = ROUTES[r].view();
+  html = sober(html);
   $("#app").innerHTML = `
     ${api.demo ? `<div class="demo-banner">Mode démo — vous êtes <b>${esc(S.me.display_name)}</b> · <a href="#reglages" style="color:inherit">changer</a></div>` : ""}
     <main class="screen">${html}</main>
     ${fab ? `<button class="fab" id="fab" aria-label="Ajouter">+</button>` : ""}
-    <nav class="bottom"><div class="side-brand"><img src="${asset("icons/icon-192.png")}" alt=""><b>Nous<span>Deux</span></b></div>${Object.entries(ROUTES).filter(([, v]) => !v.hidden).map(([k, v]) => `<a href="#${k}" class="${k === r || (ROUTES[r].parent === k && !SIDE_EXTRA.includes(r)) ? "on" : ""}"><span>${v.icon}</span>${v.label}${k === "plus" && (unreadNotes() || backupLate()) ? `<i class="badge">${unreadNotes() || "!"}</i>` : ""}</a>`).join("")}
-      <div class="side-sep">Raccourcis</div>${SIDE_EXTRA.map((k) => `<a href="#${k}" class="side-only ${k === r ? "on" : ""}"><span>${ROUTES[k].icon}</span>${ROUTES[k].label}${k === "mots" && unreadNotes() ? `<i class="badge">${unreadNotes()}</i>` : ""}</a>`).join("")}
-      <div class="side-me"><span class="dot" style="background:${esc(S.me.color)}"></span>${esc(S.me.display_name)}${S.partner ? ` &amp; ${esc(S.partner.display_name)}` : ""}</div></nav>`;
+    <nav class="bottom"><div class="side-brand"><span class="avatars">${avatar(S.me, 26)}${S.partner ? avatar(S.partner, 26) : ""}</span><b>NousDeux</b></div>${Object.entries(ROUTES).filter(([, v]) => !v.hidden).map(([k, v]) => `<a href="#${k}" class="${k === r || (ROUTES[r].parent === k && !SIDE_EXTRA.includes(r)) ? "on" : ""}"><span>${icon(ROUTE_ICON[k], 24)}</span>${v.label}${k === "plus" && (unreadNotes() || backupLate()) ? `<i class="badge">${unreadNotes() || "!"}</i>` : ""}</a>`).join("")}
+      <div class="side-sep">Raccourcis</div>${SIDE_EXTRA.map((k) => `<a href="#${k}" class="side-only ${k === r ? "on" : ""}"><span>${icon(ROUTE_ICON[k], 20)}</span>${ROUTES[k].label}${k === "mots" && unreadNotes() ? `<i class="badge">${unreadNotes()}</i>` : ""}</a>`).join("")}
+      <div class="side-me">${esc(S.me.display_name)}${S.partner ? ` &amp; ${esc(S.partner.display_name)}` : ""}</div></nav>`;
   if (fab) $("#fab").onclick = fab;
   mount?.($("#app"));
   window.scrollTo(0, keepScroll ? y : 0);
@@ -568,37 +605,40 @@ const allEvents = () => {
 function eventRow(ev, showDate = false) {
   const d = new Date(ev.start_at);
   const time = ev.all_day ? "Journée" : hm(d);
+  const right = showDate ? `<div class="when"><b>${esc(shortDay(d))}</b><small>${esc(time)}</small></div>` : `<div class="when"><b>${esc(time)}</b></div>`;
   if (ev.sd) {
-    return `<a class="row" href="#moments" style="color:inherit;text-decoration:none">
-    <div class="bar" style="background:#ffb020"></div><div class="time${showDate ? " has-stamp" : ""}">${showDate ? dayStamp(d) : "Journée"}</div>
-    <div class="main"><div class="title">${esc(ev.title)}</div><div class="meta">Date importante</div></div></a>`;
+    return `<a class="row ev" href="#moments" style="color:inherit;text-decoration:none">
+    <div class="bar" style="background:#E08A00"></div><div class="main"><div class="title">${esc(ev.title)}</div><div class="meta">Date importante</div></div>${right}</a>`;
   }
   if (ev.ext) {
-    const from = ev.shared ? "💞 Agenda commun" : `🔒 Agenda perso de ${esc(personName(ev.owner_id))}`;
-    return `<div class="row ext" data-ext="${ev.shared ? "commun" : esc(personName(ev.owner_id))}">
-    <div class="bar ext" style="border-color:${esc(personColor(ev.owner_id))}"></div>
-    <div class="time${showDate ? " has-stamp" : ""}">${showDate ? dayStamp(d) : time}</div>
-    <div class="main"><div class="title">${esc(ev.title)}</div>
-      <div class="meta">${showDate && !ev.all_day ? time + " · " : ""}${from}${ev.location ? " · 📍 " + esc(ev.location) : ""}</div></div>
+    const from = ev.shared ? "Agenda commun" : `Agenda perso de ${esc(personName(ev.owner_id))}`;
+    return `<div class="row ev ext" data-ext="${ev.shared ? "commun" : esc(personName(ev.owner_id))}">
+    <div class="bar" style="background:${esc(personColor(ev.owner_id))}"></div>
+    <div class="main"><div class="title">${esc(ev.title)}</div><div class="meta">${from}${ev.location ? " · " + esc(ev.location) : ""}</div></div>${right}
   </div>`;
   }
-  return `<div class="row" data-ev="${ev.id}">
+  return `<div class="row ev" data-ev="${ev.id}">
     <div class="bar" style="background:${esc(personColor(ev.owner_id))}"></div>
-    <div class="time${showDate ? " has-stamp" : ""}">${showDate ? dayStamp(d) : time}</div>
     <div class="main"><div class="title">${esc(ev.title)}</div>
-      <div class="meta">${showDate && !ev.all_day ? time + " · " : ""}${esc(personName(ev.owner_id))}${ev.location ? " · 📍 " + esc(ev.location) : ""}${ev.remind_minutes != null ? " · ⏰" : ""}</div></div>
+      <div class="meta">${esc(personName(ev.owner_id))}${ev.location ? " · " + esc(ev.location) : ""}${ev.remind_minutes != null ? " · rappel" : ""}</div></div>${right}
   </div>`;
+}
+// « Demain », « Lun. 30 », « Mar. 1 déc. »
+function shortDay(d) {
+  const diff = Math.round((startOfDay(d) - startOfDay(new Date())) / 86400000);
+  if (diff === 0) return "Aujourd'hui";
+  if (diff === 1) return "Demain";
+  const w = fmtWeekday.format(d).replace(/^./, (c) => c.toUpperCase());
+  return `${w} ${d.getDate()}${d.getMonth() !== new Date().getMonth() ? " " + new Intl.DateTimeFormat("fr-FR", { month: "short" }).format(d) : ""}`;
 }
 function taskRow(t) {
   const late = t.due_at && !t.done && new Date(t.due_at) < (hasTime(t.due_at) ? new Date() : startOfDay(new Date()));
   const canNudge = !t.done && t.assignee_id !== S.me.id && S.partner;
   return `<div class="row ${t.done ? "done" : ""}" data-task="${t.id}">
-    <button class="check ${t.done ? "on" : ""}" data-toggle="${t.id}" aria-label="Terminer">${t.done ? "✓" : ""}</button>
-    <div class="main" data-edit="${t.id}"><div class="title">${t.priority === 2 ? "🔴 " : ""}${esc(t.title)}</div>
-      <div class="meta"><span class="chip"><span class="dot" style="background:${esc(personColor(t.assignee_id))}"></span>${esc(personName(t.assignee_id))}</span>
-      ${t.due_at ? `<span class="chip ${late ? "late" : ""}">${late ? "⚠️ " : "🗓 "}${esc(dueLabel(t.due_at))}</span>` : ""}
-      ${t.recurrence !== "none" ? `<span class="chip">🔁 ${esc(recLabel(t.recurrence, t.rec_interval))}</span>` : ""}${t.category === "maison" ? `<span class="chip">🏠 Maison</span>` : ""}</div></div>
-    ${canNudge ? `<button class="mini-btn" data-nudge="${t.id}" title="Petit rappel">👋</button>` : ""}
+    <button class="check ${t.done ? "on" : ""}" data-toggle="${t.id}" aria-label="Terminer">${t.done ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>' : ""}</button>
+    <div class="main" data-edit="${t.id}"><div class="title">${t.priority === 2 ? '<span class="prio" aria-label="Important"></span>' : ""}${esc(t.title)}</div>
+      <div class="meta">${t.due_at ? `<span class="${late ? "late" : ""}">${esc(dueLabel(t.due_at))}</span> · ` : ""}${esc(personName(t.assignee_id))}${t.recurrence !== "none" ? ` · ${esc(recLabel(t.recurrence, t.rec_interval))}` : ""}${t.category === "maison" ? " · Maison" : ""}</div></div>
+    ${canNudge ? `<button class="mini-btn" data-nudge="${t.id}" title="Lui rappeler gentiment" aria-label="Lui rappeler">${icon("bell", 18)}</button>` : ""}
   </div>`;
 }
 function bindRows(root) {
@@ -614,24 +654,24 @@ function bindRows(root) {
 /* ------------------------------------------------------------------ */
 // Chaque bloc : [identifiant, icône, nom, visible par défaut, description]
 const HOME_BLOCKS = [
-  ["mot", "💌", "Petit mot non lu", true, "S'affiche seulement s'il y a un mot à lire"],
-  ["compte", "⏳", "Comptes à rebours", true, "Les événements marqués « compte à rebours »"],
   ["ouest", "📍", "Qui est où ?", true, "Présence à la maison selon le planning, heure de retour"],
-  ["ajout", "✨", "Ajout rapide en texte", true, "« dentiste mardi 14h pour elle », dictée au micro"],
-  ["rappels", "🔔", "À ne pas oublier", true, "Anniversaires et échéances du coffre à venir"],
-  ["aujourdhui", "📅", "Agenda d'aujourd'hui", true, ""],
-  ["taches", "✅", "Mes tâches du jour", true, ""],
-  ["messages", "🚗", "Messages rapides", true, "« Je rentre », « Je suis au supermarché »…"],
-  ["activite", "📰", "Ce qu'a fait l'autre", true, "Ses dernières actions (48 h)"],
   ["boutons", "➕", "Boutons d'ajout rapide", true, "Événement, tâche, course"],
-  ["compteurs", "🔢", "Compteurs", true, "Courses à acheter, tâches de l'autre"],
+  ["aujourdhui", "📅", "Agenda d'aujourd'hui", true, ""],
   ["semaine", "🗓️", "Cette semaine", true, "Les prochains jours de l'agenda"],
+  ["compteurs", "🔢", "Compteurs", true, "Courses à acheter, tâches de l'autre"],
+  ["mot", "💌", "Petit mot non lu", true, "S'affiche seulement s'il y a un mot à lire"],
+  ["taches", "✅", "Mes tâches du jour", true, ""],
+  ["compte", "⏳", "Comptes à rebours", true, "Les événements marqués « compte à rebours »"],
+  ["rappels", "🔔", "À ne pas oublier", true, "Anniversaires et échéances du coffre à venir"],
+  ["messages", "🚗", "Messages rapides", false, "« Je rentre », « Je suis au supermarché »…"],
+  ["ajout", "✨", "Ajout rapide en texte", false, "« dentiste mardi 14h pour elle », dictée au micro"],
+  ["activite", "📰", "Ce qu'a fait l'autre", false, "Ses dernières actions (48 h)"],
   ["courses", "🛒", "Aperçu des courses", false, "Les articles à acheter, à cocher directement"],
   ["maison", "🏠", "Prochains rappels maison", false, "VMC, chaudière, entretien…"],
   ["envie", "💡", "Idée du moment", false, "Une envie tirée au hasard"],
   ["listes", "📋", "Listes en cours", false, "Les listes modèles commencées"],
 ];
-const HOME_KEY = "nousdeux-accueil";
+const HOME_KEY = "nousdeux-accueil-v3";
 function homeLayout() {
   const saved = store.get(HOME_KEY, null);
   const known = new Set(HOME_BLOCKS.map((b) => b[0]));
@@ -658,25 +698,28 @@ function viewHome() {
     messages: blockQuickMsgs,
     activite: blockActivity,
     rappels: blockReminders,
-    boutons: () => `<div class="quick"><button data-q="ev"><b>📅</b>Événement</button><button data-q="task"><b>📝</b>Tâche</button><button data-q="shop"><b>🛒</b>Course</button></div>`,
+    boutons: () => `<div class="quick5">${[["ev", "cal", "Événement", "#5B4FE0"], ["task", "check", "Tâche", "#2E9E62"], ["shop", "cart", "Course", "#E08A00"], ["mot", "note", "Mot", "#D9542F"], ["rentre", "car", "Je rentre", "#1E7BE6"]]
+      .map(([k, i, l, c]) => `<button data-q="${k}"><span style="color:${c}">${icon(i, 24, 2)}</span>${l}</button>`).join("")}</div>`,
     aujourdhui: () => {
       const today = allEvents().filter((e) => sameDay(e.start_at, now)).sort((a, b) => a.start_at.localeCompare(b.start_at));
-      return `<div class="card"><h2>Aujourd'hui <a href="#agenda">Agenda ›</a></h2>${today.length ? today.map((e) => eventRow(e)).join("") : `<div class="empty">Rien de prévu aujourd'hui 🌿</div>`}</div>`;
+      return `<div class="sect"><h2>Aujourd'hui</h2><a href="#agenda">Agenda</a></div><div class="card list">${today.length ? today.map((e) => eventRow(e)).join("") : `<div class="empty">Rien de prévu aujourd'hui.</div>`}</div>`;
     },
     taches: () => {
       const mine = open.filter((t) => isMine(t.assignee_id) && (!t.due_at || new Date(t.due_at) < endToday))
         .sort((a, b) => (a.due_at || "9").localeCompare(b.due_at || "9") || b.priority - a.priority).slice(0, 6);
-      return `<div class="card"><h2>Mes tâches du jour <a href="#taches">Tout voir ›</a></h2>${mine.length ? mine.map(taskRow).join("") : `<div class="empty">Tout est fait, bravo ! 🎉</div>`}</div>`;
+      return mine.length ? `<div class="sect"><h2>À faire aujourd'hui</h2><a href="#taches">Tout voir</a></div><div class="card list">${mine.map(taskRow).join("")}</div>` : "";
     },
     compteurs: () => {
       const toBuy = S.shopping_items.filter((i) => !i.checked).length;
       const partnerCount = S.partner ? open.filter((t) => t.assignee_id === S.partner.id).length : 0;
-      return `<div class="stats"><a class="stat" href="#courses"><b>${toBuy}</b><small>article${toBuy > 1 ? "s" : ""} à acheter</small></a>
-        <a class="stat" href="#taches"><b>${partnerCount}</b><small>tâche${partnerCount > 1 ? "s" : ""} pour ${esc(S.partner?.display_name || "l'autre")}</small></a></div>`;
+      const names = S.shopping_items.filter((i) => !i.checked).slice(0, 3).map((i) => i.name).join(", ");
+      const mineOpen = open.filter((t) => t.assignee_id === S.me.id);
+      return `<div class="tiles2"><a class="tile2" href="#courses"><span class="tt"><span style="color:#E08A00">${icon("cart", 22, 2)}</span><b>${toBuy}</b></span><span class="tl">Courses</span><small>${esc(names || "Rien à acheter")}</small></a>
+        <a class="tile2" href="#taches"><span class="tt"><span style="color:#2E9E62">${icon("check", 22, 2)}</span><b>${mineOpen.length}</b></span><span class="tl">Pour toi</span><small>${esc(mineOpen[0]?.title || (partnerCount ? partnerCount + " pour " + (S.partner?.display_name || "l'autre") : "Rien en attente"))}</small></a></div>`;
     },
     semaine: () => {
       const up = allEvents().filter((e) => new Date(e.start_at) > endToday && new Date(e.start_at) < addDays(startOfDay(now), 8)).sort((a, b) => a.start_at.localeCompare(b.start_at)).slice(0, 5);
-      return up.length ? `<div class="card"><h2>Cette semaine</h2>${up.map((e) => eventRow(e, true)).join("")}</div>` : "";
+      return up.length ? `<div class="sect"><h2>À venir</h2><a href="#agenda">Agenda</a></div><div class="card list">${up.map((e) => eventRow(e, true)).join("")}</div>` : "";
     },
     courses: () => {
       const items = S.shopping_items.filter((i) => !i.checked).slice(0, 8);
@@ -699,12 +742,12 @@ function viewHome() {
     },
   };
 
-  const body = L.order.filter((k) => !L.hidden.has(k)).map((k) => blocks[k]()).join("");
+  const body = L.order.filter((k) => !L.hidden.has(k)).map((k) => { const h = blocks[k](); return h ? `<div class="blk blk-${k}">${h}</div>` : ""; }).join("");
   const html = `
-    <div class="top"><div><h1>${hello} ${esc(S.me.display_name)} 👋</h1><div class="sub">${esc(fmtDay.format(now))}</div></div>
-      <div class="top-actions"><a class="icon-btn" href="#recherche" title="Rechercher" aria-label="Rechercher">🔎</a><button class="icon-btn" id="customize" title="Personnaliser l'accueil" aria-label="Personnaliser l'accueil">✏️</button></div></div>
+    <div class="top home-top"><div><div class="over">${esc(fmtDay.format(now))}</div><h1>${hello} ${esc(S.me.display_name)}</h1></div>
+      <div class="top-actions"><a class="icon-btn" href="#recherche" title="Rechercher" aria-label="Rechercher">${icon("search", 20)}</a><button class="icon-btn" id="customize" title="Personnaliser l'accueil" aria-label="Personnaliser l'accueil">${icon("edit", 20)}</button></div></div>
     ${blockPushInvite()}
-    <div class="home-grid">${body || `<div class="card"><div class="empty">Ton accueil est vide. Touche ✏️ pour choisir ce que tu veux voir.</div></div>`}</div>
+    <div class="home-grid">${body || `<div class="card"><div class="empty">Ton accueil est vide. Touche le crayon pour choisir ce que tu veux voir.</div></div>`}</div>
     ${!S.partner ? `<div class="card"><h2>💌 Invite ton/ta partenaire</h2><div class="hint">Donne-lui ce code pour rejoindre votre foyer :</div><div class="code" style="margin-top:8px">${esc(S.household?.invite_code || "")}</div></div>` : ""}`;
   return {
     html, mount(root) {
@@ -718,6 +761,8 @@ function viewHome() {
       $('[data-q="ev"]', root)?.addEventListener("click", () => eventSheet(null));
       $('[data-q="task"]', root)?.addEventListener("click", () => taskSheet(null));
       $('[data-q="shop"]', root)?.addEventListener("click", () => { location.hash = "courses"; setTimeout(() => $("#add-item")?.focus(), 60); });
+      $('[data-q="mot"]', root)?.addEventListener("click", () => { location.hash = "mots"; setTimeout(() => $("#note")?.focus(), 80); });
+      $('[data-q="rentre"]', root)?.addEventListener("click", () => safe(() => api.rpc("send_quick", { p_text: "Je rentre", p_icon: "🚗" }), `Envoyé à ${S.partner?.display_name || "l'autre"}`));
       $$("[data-hcheck]", root).forEach((b) => (b.onclick = () => safe(() => api.update("shopping_items", b.dataset.hcheck, { checked: true }), "🛒 Dans le caddie")));
       $$("[data-openlist]", root).forEach((a) => a.addEventListener("click", () => { S.checklistId = a.dataset.openlist; }));
     },
@@ -776,8 +821,8 @@ function viewAgenda() {
   const selEvents = (evByDay[ymd(sel)] || []).sort((a, b) => (b.all_day - a.all_day) || a.start_at.localeCompare(b.start_at));
   const selTasks = tasksByDay[ymd(sel)] || [];
   const html = `
-    <div class="top"><h1>Agenda</h1><button class="icon-btn" id="today" title="Aujourd'hui">📍</button></div>
-    <div class="chips"><a class="chip-link on" href="#agenda">📅 Calendrier</a><a class="chip-link" href="#planning">🕒 Planning</a></div>
+    <div class="top"><h1>Agenda</h1><button class="icon-btn today-btn" id="today" title="Revenir à aujourd'hui">Auj.</button></div>
+    <div class="segbar"><a class="on" href="#agenda">Calendrier</a><a href="#planning">Planning</a></div>
     <div class="agenda-split"><div class="agenda-month">
     <div class="card">
       <div class="cal-head"><button class="icon-btn" id="prev">‹</button><h2>${esc(fmtMonth.format(m))}</h2><button class="icon-btn" id="next">›</button></div>
@@ -997,7 +1042,7 @@ function viewShopping() {
       <button class="check ${i.checked ? "on" : ""}" data-it="${i.id}">${i.checked ? "✓" : ""}</button>
       <div class="name" data-it="${i.id}">${esc(i.name)} ${i.qty ? `<span class="qty">· ${esc(i.qty)}</span>` : ""}</div>
       ${i.created_by && i.created_by !== S.me.id ? `<span class="dot" title="Ajouté par ${esc(personName(i.created_by))}" style="background:${esc(personColor(i.created_by))}"></span>` : ""}
-      <button class="mini-btn" data-edit-it="${i.id}">✏️</button></div>`;
+      <button class="mini-btn" data-edit-it="${i.id}" aria-label="Modifier">${icon("edit", 17)}</button></div>`;
 
   const html = `
     <div class="top"><div><h1>Courses</h1><div class="sub">${todo.length} à acheter${inCart.length ? ` · ${inCart.length} dans le caddie` : ""}</div></div>
@@ -1134,8 +1179,10 @@ function blockPushInvite() {
 }
 function blockNote() {
   const note = (S.love_notes || []).filter((n) => n.from_id !== S.me.id && !n.read_at).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
-  if (note?.hidden) return `<a class="note-banner secret" href="#mots"><small>🔒 Mot secret de ${esc(personName(note.from_id))}</small><div>Touche pour aller le découvrir 🤫</div></a>`;
-  return note ? `<a class="note-banner" href="#mots" style="background:${esc(note.color)}"><small>💌 Petit mot de ${esc(personName(note.from_id))}</small><div>${esc(note.body)}</div></a>` : "";
+  if (!note) return "";
+  const who = S.members.find((m) => m.id === note.from_id);
+  const t = new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit" }).format(new Date(note.created_at));
+  return `<a class="card noterow" href="#mots">${avatar(who, 36)}<div class="tx"><small>${note.hidden ? "Mot secret" : "Mot"} de ${esc(personName(note.from_id))} · ${t}</small><b>${note.hidden ? "Touche pour le découvrir" : esc(note.body)}</b></div><span class="unread"></span></a>`;
 }
 function blockReminders() {
   const soon = visibleDates().map((d) => ({ d, n: daysUntil(nextOcc(d)) })).filter((x) => x.n <= 14).sort((a, b) => a.n - b.n);
@@ -1154,10 +1201,12 @@ function viewPlus() {
   const house = S.tasks.filter((t) => t.category === "maison" && !t.done).length;
   const vault = (S.vault_items || []).length;
   const soon = visibleDates().filter((d) => daysUntil(nextOcc(d)) <= 14).length;
-  const tile = (href, icon, title, sub, badge) => `<a class="tile" href="#${href}"><span class="ic">${icon}</span><b>${title}</b><small>${sub}</small>${badge ? `<i class="badge">${badge}</i>` : ""}</a>`;
+  const TILE_COLOR = { mots: "#D9542F", moments: "#5B4FE0", maison: "#2E9E62", coffre: "#8E8E93", agendas: "#1E7BE6", raccourcis: "#0A84FF", recherche: "#636366", activite: "#FF9500", listes: "#34C759", sauvegarde: "#5856D6", notifications: "#FF3B30", reglages: "#8E8E93", planning: "#1E7BE6" };
+  const tile = (href, _e, title, sub, badge) => `<a class="tile" href="#${href}"><span class="ic" style="background:${TILE_COLOR[href] || "#8E8E93"}">${icon(ROUTE_ICON[href] || "dots", 18, 2.1)}</span><span class="tx"><b>${title}</b><small>${sub}</small></span>${badge ? `<i class="badge">${badge}</i>` : ""}<span class="chev">${icon("chev", 16, 2.2)}</span></a>`;
   return {
     html: `<div class="top"><h1>Plus</h1></div>
       <div class="tiles">
+        ${tile("planning", "", "Planning", "Qui est où, départs et retours")}
         ${tile("mots", "💌", "Petits mots", unread ? `${unread} non lu${unread > 1 ? "s" : ""}` : "Le tableau du frigo", unread)}
         ${tile("moments", "💞", "Moments à deux", `${wishes} envie${wishes > 1 ? "s" : ""}${soon ? ` · ${soon} date${soon > 1 ? "s" : ""} proche${soon > 1 ? "s" : ""}` : ""}`)}
         ${tile("maison", "🏠", "Rappels maison", `${house} rappel${house > 1 ? "s" : ""}`)}
@@ -1177,52 +1226,63 @@ function viewPlus() {
 /* ---------- Petits mots ---------- */
 S.revealedNotes = new Set();
 function viewNotes() {
-  const notes = [...(S.love_notes || [])].sort((a, b) => b.created_at.localeCompare(a.created_at));
-  const quick = ["Je t'aime ❤️", "Bonne journée ☀️", "Pense au pain 🥖", "Je rentre tard 🌙", "Merci 🙏", "Tu me manques 🥰"];
-  let color = NOTE_COLORS[Math.floor(Math.random() * NOTE_COLORS.length)];
+  const notes = [...(S.love_notes || [])].sort((a, b) => a.created_at.localeCompare(b.created_at)).slice(-60);
+  const quick = ["Je t'aime", "Bonne journée", "Pense au pain", "Je rentre tard", "Merci", "Tu me manques"];
+  const other = S.partner?.display_name || "l'autre";
+  let lastDay = "";
+  const fmtT = new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  const bubbles = notes.map((n) => {
+    const mine = n.from_id === S.me.id;
+    const d = new Date(n.created_at);
+    const dayLbl = sameDay(n.created_at, new Date()) ? "Aujourd'hui" : sameDay(n.created_at, addDays(new Date(), -1)) ? "Hier" : fmtDay.format(d);
+    const stamp = dayLbl !== lastDay ? `<div class="stamp-day">${esc(dayLbl)}</div>` : "";
+    lastDay = dayLbl;
+    const locked = n.hidden && !mine && !S.revealedNotes.has(n.id);
+    const body = locked
+      ? `<div class="bubble them secret"><div class="sl">${icon("lock", 17, 2)} Mot secret</div><div class="blur"></div><button class="reveal" data-reveal="${n.id}">Découvrir</button></div>`
+      : `<div class="bubble ${mine ? "me" : "them"} ${!mine && !n.read_at ? "new" : ""}">${esc(n.body)}</div>`;
+    return `${stamp}<div class="msg ${mine ? "me" : "them"}" data-note="${n.id}">${body}
+      <div class="msg-meta">${esc(fmtT.format(d))}${n.hidden ? ` · ${icon("lock", 12, 2.2)} secret` : ""}${mine && n.read_at ? " · Lu" : ""}${n.hidden && !mine && !locked ? ` · <button class="rehide" data-hide="${n.id}">recacher</button>` : ""}
+      <button class="x" data-del="${n.id}" aria-label="Effacer ce mot">Effacer</button></div></div>`;
+  }).join("");
   return {
-    html: `${back("Petits mots", `Pour ${esc(S.partner?.display_name || "l'autre")} · une notif part à chaque mot`)}
-      <div class="card">
-        <textarea id="note" maxlength="500" placeholder="Écris un petit mot…" style="background:${color}"></textarea>
-        <div class="suggest" style="margin-top:8px">${quick.map((q) => `<button data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div>
-        <button class="secret-toggle ${S.noteSecret ? "on" : ""}" id="secret" aria-pressed="${!!S.noteSecret}">🔒 Mot secret <small>${S.noteSecret ? "Activé : la notification ne montrera pas le texte" : "La notification ne montrera pas le texte"}</small></button>
-        <div class="note-actions"><div class="colors">${NOTE_COLORS.map((c) => `<button data-c="${c}" class="${c === color ? "on" : ""}" style="background:${c}"></button>`).join("")}</div>
-        <button class="btn" id="send" style="width:auto;margin:0;padding:12px 20px">${S.noteSecret ? "Envoyer en secret 🔒" : "Envoyer 💌"}</button></div>
-      </div>
-      <div class="board">${notes.length ? notes.map((n, i) => {
-        const locked = n.hidden && n.from_id !== S.me.id && !S.revealedNotes.has(n.id);
-        return `
-        <div class="sticky ${n.from_id !== S.me.id && !n.read_at ? "new" : ""} ${locked ? "locked" : ""}" style="background:${esc(n.color)};--r:${(i % 3 - 1) * 1.2}deg">
-          <button class="x" data-del="${n.id}" aria-label="Effacer">✕</button>
-          ${locked ? `<div class="body secret-body">🔒 Mot secret</div><button class="reveal" data-reveal="${n.id}">👀 Découvrir le message</button>`
-            : `<div class="body">${esc(n.body)}</div>${n.hidden ? `<span class="secret-chip">🔒 secret${n.from_id !== S.me.id ? ` · <button class="rehide" data-hide="${n.id}">recacher</button>` : ""}</span>` : ""}`}
-          <small>— ${esc(personName(n.from_id))} · ${esc(ago(n.created_at))}</small>
-        </div>`; }).join("") : `<div class="empty">Aucun petit mot pour l'instant. Lance-toi ! 😊</div>`}</div>`,
+    html: `<div class="chat-head"><a class="back-btn" href="#plus" aria-label="Retour">${icon("chev", 22, 2.2)}</a>${S.partner ? avatar(S.partner, 36) : ""}<div><b>${esc(other)}</b><small>Petits mots · une notification part à chaque mot</small></div></div>
+      <div class="chat">${bubbles || `<div class="empty">Aucun petit mot pour l'instant. Lance-toi !</div>`}</div>
+      <div class="chat-compose">
+        <div class="suggest">${quick.map((q) => `<button data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div>
+        <div class="bar2">
+          <button class="round ${S.noteSecret ? "on" : ""}" id="secret" aria-pressed="${!!S.noteSecret}" aria-label="Mot secret" title="Mot secret : la notification ne montrera pas le texte">${icon("lock", 18, 2)}</button>
+          <textarea id="note" rows="1" maxlength="500" placeholder="${S.noteSecret ? "Mot secret pour " : "Petit mot pour "}${esc(other)}…"></textarea>
+          <button class="round send" id="send" aria-label="Envoyer">${icon("send", 18, 2.6)}</button>
+        </div>
+        <div class="secret-hint" ${S.noteSecret ? "" : "hidden"}>Mot secret : la notification ne montrera pas le texte.</div>
+      </div>`,
     mount(root) {
       const ta = $("#note", root);
-      // le brouillon survit aux rafraîchissements de l'écran
       if (S.noteDraft) ta.value = S.noteDraft;
-      ta.addEventListener("input", () => (S.noteDraft = ta.value));
-      $$("[data-c]", root).forEach((b) => (b.onclick = () => { color = b.dataset.c; ta.style.background = color; $$("[data-c]", root).forEach((x) => x.classList.toggle("on", x === b)); }));
-      $$("[data-q]", root).forEach((b) => (b.onclick = () => { ta.value = (ta.value ? ta.value + " " : "") + b.dataset.q; ta.focus(); }));
+      const grow = () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 120) + "px"; };
+      ta.addEventListener("input", () => { S.noteDraft = ta.value; grow(); }); grow();
+      const chat = $(".chat", root); chat.scrollTop = chat.scrollHeight;
+      requestAnimationFrame(() => window.scrollTo(0, document.body.scrollHeight));
+      $$("[data-q]", root).forEach((b) => (b.onclick = () => { ta.value = (ta.value ? ta.value + " " : "") + b.dataset.q; S.noteDraft = ta.value; grow(); ta.focus(); }));
       $("#send", root).onclick = async () => {
-        const body = ta.value.trim(); if (!body) return toast("Écris d'abord ton petit mot 😉");
+        const body = ta.value.trim(); if (!body) return toast("Écris d'abord ton petit mot");
         ta.value = ""; S.noteDraft = "";
         const hidden = !!S.noteSecret;
-        await safe(() => api.insert("love_notes", { household_id: S.household.id, from_id: S.me.id, body, color, hidden }), api.demo ? null : hidden ? "🔒 Mot secret envoyé !" : "💌 Envoyé !");
+        const color = NOTE_COLORS[0];
+        await safe(() => api.insert("love_notes", { household_id: S.household.id, from_id: S.me.id, body, color, hidden }), api.demo ? null : hidden ? "Mot secret envoyé" : "Envoyé");
       };
       $("#secret", root).onclick = (e) => {
         S.noteSecret = !S.noteSecret;
         const b = e.currentTarget; b.classList.toggle("on", S.noteSecret); b.setAttribute("aria-pressed", S.noteSecret);
-        b.querySelector("small").textContent = S.noteSecret ? "Activé : la notification ne montrera pas le texte" : "La notification ne montrera pas le texte";
-        $("#send", root).textContent = S.noteSecret ? "Envoyer en secret 🔒" : "Envoyer 💌";
+        $(".secret-hint", root).hidden = !S.noteSecret;
+        ta.placeholder = (S.noteSecret ? "Mot secret pour " : "Petit mot pour ") + other + "…";
       };
       $$("[data-reveal]", root).forEach((b) => (b.onclick = () => {
         const n = S.love_notes.find((x) => x.id === b.dataset.reveal);
         S.revealedNotes.add(n.id);
         if (!n.read_at) api.update("love_notes", n.id, { read_at: new Date().toISOString() }).catch(() => {});
         render();
-        // il se recache tout seul au bout de 2 minutes, ou en quittant la page
         setTimeout(() => { if (S.revealedNotes.delete(n.id) && route() === "mots") render(); }, 120000);
       }));
       $$("[data-hide]", root).forEach((b) => (b.onclick = () => { S.revealedNotes.delete(b.dataset.hide); render(); }));
@@ -1963,7 +2023,7 @@ function openQuickDetails(R) {
 const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
 function quickAddHTML() {
   return `<div class="card quickadd">
-    <form id="qa-form" class="qa-bar"><input id="qa" autocomplete="off" enterkeyhint="go" placeholder="✨ Ex : dentiste mardi 14h pour elle">${SpeechRec ? `<button type="button" id="qa-mic" class="mini-btn" aria-label="Dicter">🎤</button>` : ""}</form>
+    <form id="qa-form" class="qa-bar"><input id="qa" autocomplete="off" enterkeyhint="go" placeholder="Ex : dentiste mardi 14h pour elle">${SpeechRec ? `<button type="button" id="qa-mic" class="mini-btn" aria-label="Dicter">🎤</button>` : ""}</form>
     <div id="qa-preview"></div></div>`;
 }
 function bindQuickAdd(root) {
@@ -2110,7 +2170,7 @@ function viewSearch() {
     $$("[data-res]", box).forEach((el) => (el.onclick = () => { const [gi, ri] = el.dataset.res.split("-").map(Number); const r = res[gi].rows[ri]; r.open(r.x); }));
   };
   return {
-    html: `<div class="top"><div class="back-title" style="flex:1"><a class="icon-btn" href="#accueil" aria-label="Retour">‹</a><input id="s-q" type="search" placeholder="🔎 Rechercher partout…" value="${esc(S.searchQ)}" style="flex:1"></div></div><div id="s-res"></div>`,
+    html: `<div class="top"><div class="back-title" style="flex:1"><a class="icon-btn" href="#accueil" aria-label="Retour">‹</a><input id="s-q" type="search" placeholder="Rechercher partout…" value="${esc(S.searchQ)}" style="flex:1"></div></div><div id="s-res"></div>`,
     mount(root) { const i = $("#s-q", root); i.oninput = () => { S.searchQ = i.value; draw(root); }; draw(root); setTimeout(() => i.focus(), 80); },
   };
 }
@@ -2182,11 +2242,11 @@ function nowStatus(pid) {
   return `🏠 À la maison${next ? ` · repart à ${minLabel(next[0])}${nb ? ` (${esc(nb.label)})` : ""}` : ""}`;
 }
 function blockWhereIs() {
-  if (!(S.schedule_blocks || []).length) return "";
-  const t = togetherIntervals(new Date()).filter(([, b]) => b > new Date().getHours() * 60 + new Date().getMinutes());
-  return `<div class="card"><h2>📍 Qui est où ? <a href="#planning">Planning ›</a></h2>
-    ${S.members.map((m) => `<div class="row"><span class="dot" style="background:${esc(m.color)}"></span><div class="main"><div class="title">${esc(m.id === S.me.id ? "Moi" : m.display_name)}</div><div class="meta">${nowStatus(m.id)}</div></div></div>`).join("")}
-    ${t.length ? `<div class="hint" style="margin-top:6px">💞 Ensemble à la maison : ${t.map(([a, b]) => `${minLabel(a)} → ${minLabel(b)}`).join(", ")}</div>` : ""}</div>`;
+  if (!S.partner && !(S.schedule_blocks || []).length) return "";
+  const t = (S.schedule_blocks || []).length ? togetherIntervals(new Date()).filter(([, b]) => b > new Date().getHours() * 60 + new Date().getMinutes()) : [];
+  const status = (m) => (S.schedule_blocks || []).length ? nowStatus(m.id) : "Pas de planning";
+  return `<a class="card status2" href="#planning">${S.members.map((m) => `<div><div class="who">${avatar(m, 22)}<span>${esc(m.id === S.me.id ? "Toi" : m.display_name)}</span></div><div class="st">${status(m)}</div></div>`).join("")}</a>
+    ${t.length ? `<div class="hint" style="margin:-6px 4px 14px">Ensemble à la maison : ${t.map(([a, b]) => `${minLabel(a)} → ${minLabel(b)}`).join(", ")}</div>` : ""}`;
 }
 
 function viewPlanning() {
@@ -2196,7 +2256,7 @@ function viewPlanning() {
   const [h0, h1] = planRange();
   const H = (h1 - h0) * 60 * PX;
   const fmtW = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short" });
-  const toggle = `<div class="chips"><a class="chip-link" href="#agenda">📅 Calendrier</a><a class="chip-link on" href="#planning">🕒 Planning</a></div>`;
+  const toggle = `<div class="segbar"><a href="#agenda">Calendrier</a><a class="on" href="#planning">Planning</a></div>`;
   const head = `<div class="top"><div><h1>Planning</h1><div class="sub">Semaine du ${esc(fmtW.format(mon))} au ${esc(fmtW.format(addDays(mon, 6)))}</div></div>
     <div class="top-actions"><button class="icon-btn" id="pw-prev" aria-label="Semaine précédente">‹</button><button class="icon-btn" id="pw-next" aria-label="Semaine suivante">›</button></div></div>
     ${toggle}
@@ -2912,7 +2972,7 @@ function viewSettings() {
         : "Dans <b>Chrome</b> : menu <b>⋮</b> → « Ajouter à l'écran d'accueil » / « Installer l'application »."}</div>
       ${deferredInstall ? `<button class="btn" id="install">Installer maintenant</button>` : ""}</div>
     ${api.demo ? "" : `<button class="btn danger" id="logout">Se déconnecter</button>`}
-    <div class="hint" style="text-align:center;margin-top:20px">NousDeux · version 2.5 · mise à jour automatique</div>`;
+    <div class="hint" style="text-align:center;margin-top:20px">NousDeux · version 3.0 · mise à jour automatique</div>`;
   return {
     html, mount(root) {
       bindTestNotif(root);
@@ -3059,7 +3119,7 @@ window.NousDeux = { S, get api() { return api; } }; // pratique pour déboguer
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "2.5.0";
+const APP_VERSION = "3.0.0";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;
