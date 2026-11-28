@@ -789,7 +789,7 @@ function viewHome() {
       $('[data-q="task"]', root)?.addEventListener("click", () => taskSheet(null));
       $('[data-q="shop"]', root)?.addEventListener("click", () => { location.hash = "courses"; setTimeout(() => $("#add-item")?.focus(), 60); });
       $('[data-q="mot"]', root)?.addEventListener("click", () => { location.hash = "mots"; setTimeout(() => $("#note")?.focus(), 80); });
-      $('[data-q="rentre"]', root)?.addEventListener("click", () => safe(() => api.rpc("send_quick", { p_text: "Je rentre", p_icon: "🚗" }), `Envoyé à ${S.partner?.display_name || "l'autre"}`));
+      $('[data-q="rentre"]', root)?.addEventListener("click", homeSheetEta);
       $$("[data-hcheck]", root).forEach((b) => (b.onclick = () => safe(() => api.update("shopping_items", b.dataset.hcheck, { checked: true }), "🛒 Dans le caddie")));
       $$("[data-openlist]", root).forEach((a) => a.addEventListener("click", () => { S.checklistId = a.dataset.openlist; }));
     },
@@ -2114,12 +2114,13 @@ function bindQuickMsgs(root) {
 }
 function homeSheetEta() {
   const at = (min) => { const d = new Date(Date.now() + min * 60000); return `${d.getHours()}h${pad(d.getMinutes())}`; };
-  const opts = [5, 10, 15, 20, 30, 45, 60];
-  openSheet(`<h3>🚗 Je rentre</h3><p class="hint" style="margin-top:0">${esc(S.partner?.display_name || "L'autre")} reçoit tout de suite une notification.</p>
-    <div class="eta">${opts.map((m) => `<button data-eta="${m}"><b>${m < 60 ? m + " min" : "1 h"}</b><small>vers ${at(m)}</small></button>`).join("")}</div>
-    <button class="btn ghost" id="eta-now">🏠 Je suis bientôt là (sans heure)</button>`, (r) => {
-    $$("[data-eta]", r).forEach((b) => (b.onclick = () => { closeSheet(); sendQuick(`Je pars, j'arrive vers ${at(+b.dataset.eta)}`, "🚗"); }));
-    $("#eta-now", r).onclick = () => { closeSheet(); sendQuick("Je rentre, je suis bientôt là", "🚗"); };
+  const opts = [0, 5, 10, 15, 20, 25, 30];
+  openSheet(`<h3>Je rentre</h3><p class="hint" style="margin-top:0">${esc(S.partner?.display_name || "L'autre")} reçoit tout de suite une notification.</p>
+    <div class="eta">${opts.map((m) => `<button data-eta="${m}" class="${m ? "" : "now"}"><b>${m ? "Dans " + m + " min" : "Maintenant"}</b><small>${m ? "vers " + at(m) : "je pars"}</small></button>`).join("")}</div>`, (r) => {
+    $$("[data-eta]", r).forEach((b) => (b.onclick = () => {
+      const m = +b.dataset.eta; closeSheet();
+      sendQuick(m ? `Je rentre dans ${m} min, vers ${at(m)}` : "Je rentre maintenant", "🚗");
+    }));
   });
 }
 
@@ -3165,7 +3166,7 @@ window.NousDeux = { S, get api() { return api; } }; // pratique pour déboguer
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "3.0.3";
+const APP_VERSION = "3.0.4";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;
