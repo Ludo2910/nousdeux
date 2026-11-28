@@ -2188,7 +2188,15 @@ const PLAN_KINDS = {
 };
 const JOURS_COURTS = ["D", "L", "M", "M", "J", "V", "S"];
 const JOURS_ORDRE = [1, 2, 3, 4, 5, 6, 0];
-const PX = 1.2; // pixels par minute (15 min = 18 px)
+let PX = 1.2; // pixels par minute : calculé pour que la journée tienne dans l'écran (zoom : 1,2)
+S.planZoom = false;
+// Échelle « toute la journée d'un coup d'œil » : la grille remplit la place libre sous l'en-tête
+function fitPX(h0, h1) {
+  if (S.planZoom) return 1.2;
+  const desk = window.innerWidth >= 900;
+  const free = window.innerHeight - (desk ? 350 : 330) - (desk ? 0 : 84);
+  return Math.max(0.4, Math.min(1.2, free / ((h1 - h0) * 60)));
+}
 S.planDay = startOfDay(new Date()); S.planMode = "jour";
 const planRange = () => store.get("nousdeux-plan-plage", "jour") === "tout" ? [0, 24] : [6, 24];
 const minLabel = (m) => (m >= 1440 ? "minuit" : `${Math.floor(m / 60)}h${pad(m % 60)}`);
@@ -2254,13 +2262,14 @@ function viewPlanning() {
   const week = Array.from({ length: 7 }, (_, i) => addDays(mon, i));
   const people = [S.me, ...(S.partner ? [S.partner] : [])];
   const [h0, h1] = planRange();
+  PX = fitPX(h0, h1);
   const H = (h1 - h0) * 60 * PX;
   const fmtW = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short" });
   const toggle = `<div class="segbar"><a href="#agenda">Calendrier</a><a class="on" href="#planning">Planning</a></div>`;
   const head = `<div class="top"><div><h1>Planning</h1><div class="sub">Semaine du ${esc(fmtW.format(mon))} au ${esc(fmtW.format(addDays(mon, 6)))}</div></div>
     <div class="top-actions"><button class="icon-btn" id="pw-prev" aria-label="Semaine précédente">‹</button><button class="icon-btn" id="pw-next" aria-label="Semaine suivante">›</button></div></div>
     ${toggle}
-    <div class="seg" data-seg="pmode" style="margin-bottom:12px">${[["jour", "🕒 Jour"], ["semaine", "🗓️ Semaine"]].map(([v, l]) => `<button type="button" data-pm="${v}" class="${S.planMode === v ? "on" : ""}">${l}</button>`).join("")}</div>`;
+    <div class="seg" data-seg="pmode" style="margin-bottom:12px">${[["jour", "Jour"], ["semaine", "Semaine"]].map(([v, l]) => `<button type="button" data-pm="${v}" class="${S.planMode === v ? "on" : ""}">${l}</button>`).join("")}</div>`;
 
   if (S.planMode === "semaine") {
     const html = head + `<div class="card pweek">
@@ -2285,26 +2294,26 @@ function viewPlanning() {
     return `<div class="pcol ${p.id === S.me.id ? "mine" : "theirs"}" data-col="${p.id}" style="height:${H}px">
       ${evs.map((e) => { const d0 = new Date(e.start_at), st = d0.getHours() * 60 + d0.getMinutes(), en = e.end_at ? new Date(e.end_at).getHours() * 60 + new Date(e.end_at).getMinutes() : st + 60;
         const top = (Math.max(st, h0 * 60) - h0 * 60) * PX, hh = Math.max(18, (Math.min(en, h1 * 60) - Math.max(st, h0 * 60)) * PX);
-        return en <= h0 * 60 || st >= h1 * 60 ? "" : `<div class="pevent" style="top:${top}px;height:${hh}px">📅 ${esc(e.title)}</div>`; }).join("")}
+        return en <= h0 * 60 || st >= h1 * 60 ? "" : `<div class="pevent" style="top:${top}px;height:${Math.max(14, (Math.min(en, h1 * 60) - Math.max(st, h0 * 60)) * PX)}px">${esc(e.title)}</div>`; }).join("")}
       ${bl.map((b) => { const [ic, , , color] = PLAN_KINDS[b.kind] || PLAN_KINDS.autre;
         const st = Math.max(b.start_min, h0 * 60), en = Math.min(b.end_min, h1 * 60); if (en <= st) return "";
         const top = (st - h0 * 60) * PX, hh = (en - st) * PX, i = pos.get(b.id);
         return `<div class="pblock ${b.away ? "" : "home"}" data-blk="${b.id}" style="top:${top}px;height:${hh - 2}px;left:${(i / n) * 100}%;width:calc(${100 / n}% - 3px);--c:${color}">
-          <b>${ic} ${esc(b.label)}</b>${hh > 34 ? `<small>${minLabel(b.start_min)}–${minLabel(b.end_min)}${b.weekdays ? " · 🔁" : ""}</small>` : ""}</div>`; }).join("")}
+          ${hh >= 13 ? `<b>${esc(b.label)}${hh < 30 ? ` <small>${minLabel(b.start_min)}–${minLabel(b.end_min)}</small>` : ""}</b>` : ""}${hh >= 30 ? `<small>${minLabel(b.start_min)}–${minLabel(b.end_min)}${b.weekdays ? " · chaque semaine" : ""}</small>` : ""}</div>`; }).join("")}
     </div>`;
   };
   const html = head + `
     <div class="pdays">${week.map((d) => `<button data-pday="${ymd(d)}" class="${sameDay(d, day) ? "on" : ""} ${sameDay(d, new Date()) ? "today" : ""}"><small>${JOURS_COURTS[d.getDay()]}</small>${d.getDate()}</button>`).join("")}</div>
+    <div class="pgrid-head"><button class="pzoom" id="p-zoom" aria-pressed="${S.planZoom}" title="${S.planZoom ? "Voir toute la journée" : "Agrandir"}">${S.planZoom ? "−" : "+"}</button>${people.map((p) => `<b style="color:${esc(p.color)}">${esc(p.id === S.me.id ? "Moi" : p.display_name)}</b>`).join("")}</div>
+    <div class="pgrid" style="height:${H}px">
+      <div class="paxis">${Array.from({ length: h1 - h0 }, (_, i) => (60 * PX < 22 && (h0 + i) % 2) ? "" : `<span style="top:${i * 60 * PX}px">${h0 + i}h</span>`).join("")}</div>
+      ${people.map(col).join("")}
+      ${sameDay(day, new Date()) && nowM >= h0 * 60 && nowM < h1 * 60 ? `<div class="pnow" style="top:${(nowM - h0 * 60) * PX}px"></div>` : ""}
+    </div>
     <div class="card psum">
       <div class="group-title" style="margin:0 0 6px">${esc(fmtDay.format(day))}</div>
       ${people.map((p) => `<div class="psum-row"><span class="dot" style="background:${esc(p.color)}"></span><b>${esc(p.id === S.me.id ? "Moi" : p.display_name)}</b><span>${daySummary(p.id, day).text}</span></div>`).join("")}
       ${S.partner ? `<div class="psum-row together">💞 <b>Ensemble à la maison</b><span>${together.length ? together.map(([a, b]) => `${minLabel(a)} → ${minLabel(b)}`).join(" · ") : "pas de créneau commun ce jour-là"}</span></div>` : ""}
-    </div>
-    <div class="pgrid-head"><span></span>${people.map((p) => `<b style="color:${esc(p.color)}">${esc(p.id === S.me.id ? "Moi" : p.display_name)}</b>`).join("")}</div>
-    <div class="pgrid" style="height:${H}px">
-      <div class="paxis">${Array.from({ length: h1 - h0 }, (_, i) => `<span style="top:${i * 60 * PX}px">${h0 + i}h</span>`).join("")}</div>
-      ${people.map(col).join("")}
-      ${sameDay(day, new Date()) && nowM >= h0 * 60 && nowM < h1 * 60 ? `<div class="pnow" style="top:${(nowM - h0 * 60) * PX}px"></div>` : ""}
     </div>
     <div class="plegend">${Object.values(PLAN_KINDS).map(([ic, l, , c]) => `<span><i style="background:${c}"></i>${ic} ${l.split(" (")[0]}</span>`).join("")}<span><i class="ev"></i>📅 Agenda</span></div>
     <div class="switch"><span>Afficher aussi la nuit (0h – 6h)</span><input type="checkbox" id="p-night" ${h0 === 0 ? "checked" : ""}></div>
@@ -2313,6 +2322,7 @@ function viewPlanning() {
     html, fab: () => blockSheet(null, { date: day }),
     mount(root) {
       bindPlanCommon(root);
+      $("#p-zoom", root).onclick = () => { S.planZoom = !S.planZoom; render.planScrolled = false; render(); };
       $("#p-night", root).onchange = (e) => { store.set("nousdeux-plan-plage", e.target.checked ? "tout" : "jour"); render(); };
       $$(".pcol", root).forEach((c) => (c.onclick = (e) => {
         const blk = e.target.closest("[data-blk]");
@@ -2323,7 +2333,7 @@ function viewPlanning() {
         blockSheet(null, { date: day, start });
       }));
       // se placer sur l'heure actuelle (ou 7h)
-      if (!render.planScrolled) { render.planScrolled = true; const target = $(".pnow", root) || null; const y = target ? target.getBoundingClientRect().top + window.scrollY - 220 : 0; if (y > 0) setTimeout(() => window.scrollTo(0, y), 30); }
+      if (S.planZoom && !render.planScrolled) { render.planScrolled = true; const target = $(".pnow", root) || null; const y = target ? target.getBoundingClientRect().top + window.scrollY - 220 : 0; if (y > 0) setTimeout(() => window.scrollTo(0, y), 30); }
     },
   };
 }
@@ -3119,7 +3129,7 @@ window.NousDeux = { S, get api() { return api; } }; // pratique pour déboguer
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "3.0.0";
+const APP_VERSION = "3.0.1";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;

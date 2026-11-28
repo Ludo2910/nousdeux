@@ -666,3 +666,13 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
 .blk > .card:last-child, .blk > .tiles2:last-child { margin-bottom: 14px; }
 .blk-semaine > .sect, .blk-aujourdhui > .sect, .blk-taches > .sect { margin-top: 18px; }
 @media (min-width: 900px) { .home-grid > .blk > .sect { margin-top: 0 !important; } }
+/* v3.0.1 — planning : toute la journée d'un coup d'œil */
+.pgrid-head { align-items: center; }
+.pzoom { width: 28px; height: 28px; border: 0; border-radius: 50%; background: var(--card); color: var(--accent); font-size: 18px; font-weight: 600; line-height: 1; padding: 0; }
+.pblock { overflow: hidden; }
+.pblock b { font-size: 11.5px; line-height: 1.15; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pblock b small { font-weight: 500; opacity: .8; }
+.pblock small { font-size: 10.5px; }
+.pevent { font-size: 11px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.psum { margin-top: 4px; }
+.pgrid { margin-bottom: 14px; }
