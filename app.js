@@ -9,7 +9,7 @@ const CFG = window.NOUSDEUX_CONFIG || {};
 const DEMO = !(CFG.supabaseUrl && CFG.supabaseKey);
 const BOTH_COLOR = "#9b6bff";
 const COLORS = ["#4f7cff", "#ff5f8f", "#2fb67c", "#ff9f1c", "#9b6bff", "#00b5d8", "#e5484d", "#6b7086"];
-const TABLES = ["events", "tasks", "shopping_lists", "shopping_items", "external_events", "vault_items", "wishes", "special_dates", "love_notes", "checklists", "checklist_items", "activity", "schedule_blocks"];
+const TABLES = ["events", "tasks", "shopping_lists", "shopping_items", "external_events", "vault_items", "wishes", "special_dates", "love_notes", "checklists", "checklist_items", "activity", "schedule_blocks", "shopping_favorites"];
 const FN_NAME = "nousdeux-agenda";
 
 /* ------------------------------------------------------------------ */
@@ -97,7 +97,51 @@ const RAYONS = [
   ["📦 Autre", ""],
 ];
 const RAYON_NAMES = RAYONS.map((r) => r[0]);
+/* v3.1 : base de produits pour la saisie automatique (« oeu » → Œufs) */
+const PRODUITS = [
+  ["🥦 Fruits & légumes", "Pommes|Poires|Bananes|Oranges|Clémentines|Mandarines|Citrons|Citrons verts|Pamplemousse|Fraises|Framboises|Myrtilles|Mûres|Cerises|Raisin|Kiwis|Ananas|Mangue|Melon|Pastèque|Pêches|Nectarines|Abricots|Prunes|Figues|Grenade|Fruits de la passion|Litchis|Noix de coco|Avocats|Tomates|Tomates cerises|Salade|Laitue|Mâche|Roquette|Jeunes pousses|Endives|Concombre|Carottes|Courgettes|Aubergines|Poivrons|Poivron rouge|Poivron vert|Oignons|Oignons rouges|Échalotes|Ail|Pommes de terre|Patates douces|Champignons|Champignons de Paris|Brocolis|Chou-fleur|Chou|Chou rouge|Choux de Bruxelles|Épinards|Haricots verts|Petits pois|Poireaux|Céleri|Céleri-rave|Fenouil|Navets|Radis|Betteraves|Potiron|Butternut|Courge|Artichauts|Asperges|Maïs|Gingembre|Persil|Ciboulette|Coriandre|Basilic|Menthe|Thym|Romarin|Aneth|Herbes de Provence|Fruits secs|Dattes|Pruneaux|Raisins secs|Noix|Amandes|Noisettes|Noix de cajou|Pistaches|Cacahuètes|Compote|Salade composée|Soupe fraîche"],
+  ["🥖 Boulangerie", "Pain|Baguette|Baguettes|Pain complet|Pain aux céréales|Pain de campagne|Pain de mie|Pain burger|Pains à hot-dog|Croissants|Pains au chocolat|Brioche|Pains au lait|Biscottes|Pain grillé|Wraps|Tortillas|Pain pita|Pain naan|Gâteau|Tarte|Galette des rois|Crêpes|Gaufres|Madeleines|Cookies frais"],
+  ["🥩 Viande & poisson", "Poulet|Blancs de poulet|Cuisses de poulet|Escalopes de dinde|Dinde|Bœuf|Steaks hachés|Viande hachée|Rôti de bœuf|Bavette|Entrecôte|Bourguignon|Porc|Côtes de porc|Rôti de porc|Filet mignon|Veau|Escalopes de veau|Agneau|Gigot|Côtelettes d'agneau|Canard|Magret de canard|Lapin|Saucisses|Chipolatas|Merguez|Saucisses de Strasbourg|Knacks|Lardons|Jambon|Jambon blanc|Jambon cru|Bacon|Chorizo|Saucisson|Salami|Pâté|Rillettes|Terrine|Blanc de poulet tranché|Cordons bleus|Nuggets|Boudin|Andouillette|Poisson|Saumon|Saumon fumé|Thon|Cabillaud|Colin|Merlu|Lieu|Dorade|Bar|Truite|Sardines|Maquereau|Crevettes|Moules|Huîtres|Noix de Saint-Jacques|Calamars|Surimi|Poisson pané|Œufs de lump|Tofu|Steaks végétaux"],
+  ["🧀 Frais & crèmerie", "Œufs|Lait|Lait demi-écrémé|Lait entier|Lait écrémé|Lait d'avoine|Lait d'amande|Lait de soja|Beurre|Beurre doux|Beurre demi-sel|Margarine|Crème fraîche|Crème liquide|Crème épaisse|Yaourts|Yaourts nature|Yaourts aux fruits|Yaourt grec|Skyr|Fromage blanc|Petits-suisses|Faisselle|Crème dessert|Mousse au chocolat|Riz au lait|Flan|Compotes à boire|Fromage|Fromage râpé|Emmental|Gruyère|Comté|Cheddar|Mozzarella|Burrata|Parmesan|Camembert|Brie|Coulommiers|Roquefort|Bleu|Chèvre|Bûche de chèvre|Raclette|Reblochon|Feta|Ricotta|Mascarpone|Boursin|Kiri|Vache qui rit|Babybel|Tomme|Morbier|Mimolette|Saint-Nectar|Pâte feuilletée|Pâte brisée|Pâte sablée|Pâte à pizza|Pâtes fraîches|Raviolis frais|Gnocchis|Quenelles|Houmous|Tzatziki|Guacamole|Taboulé|Salade de pâtes|Plat préparé|Jus d'orange frais|Levure fraîche"],
+  ["🍝 Épicerie", "Pâtes|Spaghettis|Penne|Coquillettes|Tagliatelles|Lasagnes|Riz|Riz basmati|Riz complet|Risotto|Semoule|Boulgour|Quinoa|Lentilles|Pois chiches|Haricots rouges|Flageolets|Purée en flocons|Farine|Maïzena|Levure chimique|Sucre|Sucre en poudre|Sucre roux|Sucre glace|Cassonade|Sucre vanillé|Miel|Confiture|Pâte à tartiner|Nutella|Beurre de cacahuète|Sirop d'érable|Chocolat|Chocolat noir|Chocolat au lait|Chocolat pâtissier|Cacao en poudre|Pépites de chocolat|Céréales|Muesli|Flocons d'avoine|Granola|Biscuits|Gâteaux secs|Petits beurre|Barres de céréales|Chips|Crackers|Biscuits apéro|Olives|Cornichons|Câpres|Huile|Huile d'olive|Huile de tournesol|Huile de colza|Vinaigre|Vinaigre balsamique|Vinaigrette|Sel|Poivre|Épices|Paprika|Curry|Cumin|Cannelle|Muscade|Curcuma|Piment|Bouillon cube|Fond de veau|Moutarde|Ketchup|Mayonnaise|Sauce barbecue|Sauce soja|Sauce tomate|Coulis de tomate|Concentré de tomate|Tomates pelées|Pesto|Sauce bolognaise|Conserves|Thon en boîte|Sardines en boîte|Maïs en boîte|Petits pois en boîte|Haricots verts en boîte|Ratatouille|Cassoulet|Raviolis en boîte|Soupe|Soupe en brique|Lait concentré|Lait en poudre|Café|Café moulu|Café en grains|Capsules de café|Dosettes de café|Café soluble|Thé|Infusion|Tisane|Chocolat en poudre|Chicorée|Gélatine|Arôme vanille|Gousses de vanille|Noix de coco râpée|Poudre d'amande|Graines|Graines de chia|Graines de courge|Nouilles|Nouilles chinoises|Vermicelles|Galettes de riz|Fécule|Chapelure|Croûtons|Purée|Compote en gourde|Bonbons|Chewing-gums|Pain d'épices|Fruits au sirop|Lait de coco|Sauce curry|Mélange apéritif"],
+  ["❄️ Surgelés", "Surgelés|Glaces|Glace vanille|Bâtonnets glacés|Sorbet|Pizza surgelée|Frites|Frites surgelées|Potatoes|Légumes surgelés|Épinards surgelés|Haricots verts surgelés|Petits pois surgelés|Poêlée de légumes|Poisson surgelé|Crevettes surgelées|Steaks hachés surgelés|Lasagnes surgelées|Fruits rouges surgelés|Galettes surgelées|Croissants surgelés|Glaçons|Bûche glacée|Nems|Samoussas"],
+  ["🥤 Boissons", "Eau|Eau plate|Eau gazeuse|Bouteilles d'eau|Jus d'orange|Jus de pomme|Jus de raisin|Jus multifruits|Sirop|Sirop de grenadine|Sirop de menthe|Soda|Coca|Coca Zéro|Limonade|Ice Tea|Orangina|Schweppes|Perrier|Badoit|Boisson énergisante|Bière|Bière sans alcool|Cidre|Vin|Vin rouge|Vin blanc|Vin rosé|Champagne|Prosecco|Crémant|Apéritif|Pastis|Whisky|Rhum|Vodka|Gin|Porto|Kombucha|Lait chocolaté"],
+  ["🧴 Hygiène & beauté", "Shampoing|Après-shampoing|Gel douche|Savon|Savon liquide|Dentifrice|Brosses à dents|Fil dentaire|Bain de bouche|Déodorant|Rasoirs|Lames de rasoir|Mousse à raser|Crème hydratante|Crème solaire|Coton|Disques de coton|Cotons-tiges|Mouchoirs|Papier toilette|Serviettes hygiéniques|Tampons|Protège-slips|Démaquillant|Lingettes démaquillantes|Gel hydroalcoolique|Pansements|Paracétamol|Sérum physiologique|Laque|Gel coiffant|Élastiques à cheveux|Vernis|Dissolvant|Parfum|Baume à lèvres"],
+  ["🧽 Entretien", "Lessive|Lessive liquide|Capsules de lessive|Adoucissant|Détachant|Liquide vaisselle|Pastilles lave-vaisselle|Sel lave-vaisselle|Liquide de rinçage|Éponges|Lavettes|Essuie-tout|Sopalin|Sacs poubelle|Sacs congélation|Papier aluminium|Film alimentaire|Papier cuisson|Javel|Nettoyant multi-usage|Nettoyant vitres|Nettoyant WC|Gel WC|Désinfectant|Vinaigre blanc|Bicarbonate|Savon noir|Serpillière|Balai|Gants de ménage|Désodorisant|Bougies|Allumettes|Piles|Ampoules|Sacs de congélation|Pinces à linge|Anti-calcaire|Recharge aspirateur"],
+  ["👶 Bébé & animaux", "Couches|Lingettes bébé|Lait bébé|Lait infantile|Petits pots|Compotes bébé|Céréales bébé|Biscuits bébé|Liniment|Crème change|Sérum phy|Gel lavant bébé|Coton bébé|Croquettes|Croquettes chat|Croquettes chien|Pâtée|Pâtée chat|Pâtée chien|Litière|Friandises chien|Friandises chat|Sacs à crottes"],
+];
+const normProd = (x) => String(x || "").toLowerCase().replace(/œ/g, "oe").replace(/æ/g, "ae").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9']/g, " ").replace(/\s+/g, " ").trim();
+const singKey = (x) => normProd(x).replace(/([a-z])[sx]\b/g, "$1"); // « Baguettes » = « Baguette »
+const PROD = PRODUITS.flatMap(([r, list]) => list.split("|").map((n) => ({ n, r, k: normProd(n) })));
+const PROD_MAP = new Map(PROD.map((p) => [p.k, p]));
+// abréviations courantes
+const PROD_ALIAS = { pq: "Papier toilette", pdt: "Pommes de terre", "pomme de terre": "Pommes de terre", sopalin: "Sopalin", coca: "Coca", oeuf: "Œufs", oeufs: "Œufs", yop: "Yaourts", yogourt: "Yaourts", lardon: "Lardons", steak: "Steaks hachés", sel: "Sel", ble: "Boulgour", pates: "Pâtes", pate: "Pâtes", essuie: "Essuie-tout", mouchoir: "Mouchoirs", cafe: "Café", the: "Thé", eau: "Eau", pain: "Pain", jus: "Jus d'orange", pizza: "Pizza surgelée", glace: "Glaces", fromage: "Fromage", creme: "Crème fraîche", vin: "Vin", biere: "Bière" };
+// Suggestions pour un début de mot : exact > commence par > un mot commence par > contient ; puis ce qu'on achète souvent
+function prodSuggest(q, exclude = new Set(), max = 6) {
+  const k = normProd(q); if (k.length < 2) return [];
+  const freq = store.get(FREQ, {});
+  const cands = PROD.map((p) => ({ ...p, f: freq[p.n] || 0 }));
+  for (const [n, f] of Object.entries(freq)) if (!PROD_MAP.has(normProd(n))) cands.push({ n, r: guessRayon(n), k: normProd(n), f });
+  const out = [], seen = new Set();
+  const al = PROD_ALIAS[k] && PROD_MAP.get(normProd(PROD_ALIAS[k]));
+  if (al && !exclude.has(singKey(al.k))) out.push({ ...al, f: freq[al.n] || 0, sc: -2 });
+  for (const c of cands) {
+    const sc = c.k === k ? -1 : c.k.startsWith(k) ? 0 : c.k.split(/[ '-]/).some((w) => w.startsWith(k)) ? 1 : k.length >= 3 && c.k.includes(k) ? 2 : 9;
+    if (sc > 2 || exclude.has(singKey(c.k))) continue;
+    out.push({ ...c, sc });
+  }
+  out.sort((a, b) => a.sc - b.sc || b.f - a.f || a.n.length - b.n.length);
+  return out.filter((c) => !seen.has(c.k) && seen.add(c.k)).slice(0, max);
+}
+// « oeu » → « Œufs » quand un produit commence exactement par ce qu'on a tapé
+function fixName(name) {
+  const best = prodSuggest(name, new Set(), 1)[0];
+  return best && best.sc <= 0 ? best.n : name;
+}
 function guessRayon(name) {
+  const key = normProd(name);
+  const hit = PROD_MAP.get(key) || PROD.filter((p) => key.startsWith(p.k + " ")).sort((a, b) => b.k.length - a.k.length)[0];
+  if (hit) return hit.r;
   const n = " " + name.toLowerCase() + " ";
   for (const [ray, words] of RAYONS) {
     for (const w of words.split(" ").filter(Boolean)) {
@@ -236,6 +280,10 @@ function makeDemoBackend() {
       blk(B, "courses", "Marché", 10 * 60, 11 * 60 + 30, [6]),
     ];
   }
+  if (!db.shopping_favorites) db.shopping_favorites = [
+    { id: uid(), household_id: H, name: "Courses de la semaine", icon: "🛒", items: ["Lait", "Œufs", "2 Baguettes", "Yaourts", "Bananes", "Tomates", "Café", "Papier toilette"], position: 0 },
+    { id: uid(), household_id: H, name: "Apéro", icon: "🍷", items: ["Chips", "Olives", "Saucisson", "Bière", "Houmous"], position: 1 },
+  ];
   if (!db.checklists) {
     db.checklists = []; db.checklist_items = [];
     const [icon, name, items] = CHECK_PRESETS[0];
@@ -442,7 +490,7 @@ const personColor = (id) => (id == null ? BOTH_COLOR : S.members.find((m) => m.i
 const isMine = (id) => id == null || id === S.me?.id;
 
 async function loadAll() {
-  const [members, ...rows] = await Promise.all([api.members(), ...TABLES.map((t) => api.list(t))]);
+  const [members, ...rows] = await Promise.all([api.members(), ...TABLES.map((t) => api.list(t).catch((e) => (t === "shopping_favorites" ? [] : Promise.reject(e))))]);
   S.members = members;
   S.me = members.find((m) => m.id === S.me.id) || S.me;
   S.partner = members.find((m) => m.id !== S.me.id) || null;
@@ -1065,6 +1113,7 @@ function viewShopping() {
   const order = (r) => { const i = RAYON_NAMES.indexOf(r); return i < 0 ? 99 : i; };
   const current = new Set(items.map((i) => i.name.toLowerCase()));
   const freq = Object.entries(store.get(FREQ, {})).filter(([n]) => !current.has(n.toLowerCase())).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([n]) => n);
+  const favs = [...(S.shopping_favorites || [])].sort((a, b) => a.position - b.position);
   const itemRow = (i) => `<div class="item ${i.checked ? "checked" : ""}">
       <button class="check ${i.checked ? "on" : ""}" data-it="${i.id}">${i.checked ? "✓" : ""}</button>
       <div class="name" data-it="${i.id}">${esc(i.name)} ${i.qty ? `<span class="qty">· ${esc(i.qty)}</span>` : ""}</div>
@@ -1079,7 +1128,10 @@ function viewShopping() {
       return `<button data-list="${l.id}" class="${l.id === S.listId ? "on" : ""}">${esc(l.icon)} ${esc(l.name)}${n ? ` · ${n}` : ""}</button>`;
     }).join("")}<button id="new-list">＋ Liste</button></div>
     ${list ? `
-      <form class="add-bar" id="add-form"><input id="add-item" autocomplete="off" placeholder="Ajouter… (ex : 2 baguettes)" enterkeyhint="done"><button aria-label="Ajouter">+</button></form>
+      <form class="add-bar" id="add-form"><input id="add-item" autocomplete="off" autocorrect="off" placeholder="Ajouter… (ex : 2 baguettes)" enterkeyhint="done"><button aria-label="Ajouter">+</button></form>
+      <div class="ac" id="ac" hidden></div>
+      <div class="favs-head"><span>Achats fréquents</span><button class="link" id="fav-new">＋ Nouvelle</button></div>
+      <div class="favs">${favs.map((f) => `<button data-fav="${f.id}"><span class="fi">${esc(f.icon)}</span><b>${esc(f.name)}</b><small>${f.items.length} article${f.items.length > 1 ? "s" : ""}</small></button>`).join("") || `<button id="fav-new2" class="fav-empty"><span class="fi">⭐</span><b>Crée ta première liste</b><small>Ex : courses de la semaine</small></button>`}</div>
       ${freq.length ? `<div class="suggest">${freq.map((n) => `<button data-sug="${esc(n)}">＋ ${esc(n)}</button>`).join("")}</div>` : ""}
       ${Object.keys(byRayon).sort((a, b) => order(a) - order(b)).map((r) => `<div class="group-title">${esc(r)}</div><div class="card">${byRayon[r].map(itemRow).join("")}</div>`).join("")}
       ${!todo.length ? `<div class="card"><div class="empty">La liste est vide 🎉</div></div>` : ""}
@@ -1099,13 +1151,33 @@ function viewShopping() {
         const input = $("#add-item", root);
         const raw = input.value.trim(); if (!raw) return;
         input.value = "";
+        $("#ac", root).hidden = true;
         for (const part of raw.split(/\s*[,;]\s*/).filter(Boolean)) {
-          const { qty, name } = parseItem(part);
+          let { qty, name } = parseItem(part); name = fixName(name);
           bumpFrequent(name);
           await safe(() => api.insert("shopping_items", { household_id: S.household.id, list_id: S.listId, name, qty, category: guessRayon(name), checked: false }));
         }
         setTimeout(() => $("#add-item")?.focus(), 50);
       };
+      // saisie automatique
+      const input = $("#add-item", root), ac = $("#ac", root);
+      if (input) input.oninput = () => {
+        const parts = input.value.split(/\s*[,;]\s*/), last = parts[parts.length - 1];
+        const { qty, name } = parseItem(last || "");
+        const open = new Set(items.filter((i) => !i.checked).map((i) => singKey(i.name)));
+        const sug = prodSuggest(name, open);
+        if (!sug.length) { ac.hidden = true; ac.innerHTML = ""; return; }
+        ac.hidden = false;
+        ac.innerHTML = sug.map((c, i) => `<button type="button" data-ac="${esc(c.n)}" class="${i === 0 && c.sc <= 0 ? "first" : ""}"><span>${esc(c.r.split(" ")[0])}</span>${qty ? `<em>${esc(qty)}</em> ` : ""}${esc(c.n)}${c.f ? `<small>souvent</small>` : ""}</button>`).join("");
+        $$("[data-ac]", ac).forEach((b) => (b.onpointerdown = (e) => e.preventDefault(), b.onclick = () => {
+          parts[parts.length - 1] = (qty ? qty + " " : "") + b.dataset.ac;
+          input.value = parts.join(", "); form.requestSubmit();
+        }));
+      };
+      // achats fréquents
+      $("#fav-new", root)?.addEventListener("click", () => favEditSheet(null));
+      $("#fav-new2", root)?.addEventListener("click", () => favEditSheet(null));
+      $$("[data-fav]", root).forEach((b) => (b.onclick = () => favSheet(S.shopping_favorites.find((f) => f.id === b.dataset.fav))));
       $$("[data-sug]", root).forEach((b) => (b.onclick = () => {
         const name = b.dataset.sug; bumpFrequent(name);
         safe(() => api.insert("shopping_items", { household_id: S.household.id, list_id: S.listId, name, qty: null, category: guessRayon(name), checked: false }));
@@ -1118,6 +1190,62 @@ function viewShopping() {
       $("#clear", root)?.addEventListener("click", () => safe(() => api.remove("shopping_items", inCart.map((i) => i.id)), "Caddie vidé 🧹"));
     },
   };
+}
+
+/* v3.1 : listes d'achats fréquents */
+function favSheet(f) {
+  if (!f) return;
+  const list = S.shopping_lists.find((l) => l.id === S.listId);
+  const open = new Set(S.shopping_items.filter((i) => i.list_id === S.listId && !i.checked).map((i) => singKey(i.name)));
+  const rows = f.items.map((t) => { const p = parseItem(t); const name = fixName(p.name); return { ...p, name, already: open.has(singKey(name)) }; });
+  openSheet(`<h3>${esc(f.icon)} ${esc(f.name)}</h3>
+    <p class="hint" style="margin-top:0">Décoche ce dont tu n'as pas besoin cette fois-ci.</p>
+    <div class="card fav-items">${rows.map((r, i) => `<label class="fav-it ${r.already ? "already" : ""}"><input type="checkbox" data-fi="${i}" ${r.already ? "" : "checked"}><span>${esc(r.name)}${r.qty ? ` <small>· ${esc(r.qty)}</small>` : ""}${r.already ? ` <small>· déjà dans la liste</small>` : ""}</span></label>`).join("") || `<div class="empty">Liste vide : touche « Modifier ».</div>`}</div>
+    <button class="btn" id="fav-add"></button>
+    <button class="btn ghost" id="fav-edit">Modifier cette liste</button>`, (r) => {
+    const btn = $("#fav-add", r);
+    const upd = () => { const n = $$("[data-fi]:checked", r).length; btn.disabled = !n; btn.textContent = n ? `Ajouter ${n} article${n > 1 ? "s" : ""} à « ${list?.name || "la liste"} »` : "Rien à ajouter"; };
+    $$("[data-fi]", r).forEach((c) => (c.onchange = upd)); upd();
+    btn.onclick = async () => {
+      if (!S.listId) return toast("Crée d'abord une liste de courses");
+      const pick = $$("[data-fi]:checked", r).map((c) => rows[+c.dataset.fi]);
+      closeSheet();
+      for (const it of pick) { bumpFrequent(it.name); await safe(() => api.insert("shopping_items", { household_id: S.household.id, list_id: S.listId, name: it.name, qty: it.qty, category: guessRayon(it.name), checked: false })); }
+      toast(`🛒 ${pick.length} article${pick.length > 1 ? "s" : ""} ajouté${pick.length > 1 ? "s" : ""}`);
+    };
+    $("#fav-edit", r).onclick = () => { closeSheet(); setTimeout(() => favEditSheet(f), 250); };
+  });
+}
+function favEditSheet(f) {
+  const ICONS = ["🛒", "⭐", "🥐", "🍝", "🥗", "🍷", "🧼", "👶", "🐾", "🎉", "🏕️", "🍰"];
+  let icon = f?.icon || "🛒";
+  const cur = S.shopping_items.filter((i) => i.list_id === S.listId && !i.checked);
+  openSheet(`<h3>${f ? "Modifier la liste" : "Nouvelle liste d'achats fréquents"}</h3>
+    <label class="f">Nom</label><input id="fv-name" value="${esc(f?.name || "")}" placeholder="Ex : Courses de la semaine">
+    <label class="f">Icône</label><div class="emojis">${ICONS.map((e) => `<button type="button" data-ic="${e}" class="${e === icon ? "on" : ""}">${e}</button>`).join("")}</div>
+    <label class="f">Articles (un par ligne, avec la quantité si tu veux)</label>
+    <textarea id="fv-items" rows="9" placeholder="Lait&#10;6 œufs&#10;2 baguettes">${esc((f?.items || []).join("\n"))}</textarea>
+    ${cur.length ? `<button class="btn ghost" id="fv-cur" type="button">Ajouter les ${cur.length} articles de la liste actuelle</button>` : ""}
+    <button class="btn" id="fv-save">Enregistrer</button>
+    ${f ? `<button class="btn danger" id="fv-del">Supprimer cette liste</button>` : ""}`, (r) => {
+    $$("[data-ic]", r).forEach((b) => (b.onclick = () => { icon = b.dataset.ic; $$("[data-ic]", r).forEach((x) => x.classList.toggle("on", x === b)); }));
+    $("#fv-cur", r)?.addEventListener("click", () => {
+      const ta = $("#fv-items", r), have = new Set(ta.value.split("\n").map((t) => singKey(parseItem(t).name)));
+      const add = cur.filter((i) => !have.has(singKey(i.name))).map((i) => (i.qty ? i.qty + " " : "") + i.name);
+      ta.value = [ta.value.trim(), ...add].filter(Boolean).join("\n");
+    });
+    $("#fv-save", r).onclick = async () => {
+      const name = $("#fv-name", r).value.trim() || "Achats fréquents";
+      const items = $("#fv-items", r).value.split("\n").map((t) => t.trim()).filter(Boolean).map((t) => { const p = parseItem(t); return (p.qty ? p.qty + " " : "") + fixName(p.name); }).slice(0, 80);
+      closeSheet();
+      if (f) await safe(() => api.update("shopping_favorites", f.id, { name, icon, items }), "Liste enregistrée");
+      else await safe(() => api.insert("shopping_favorites", { household_id: S.household.id, name, icon, items, position: (S.shopping_favorites || []).length }), "Liste créée ⭐");
+    };
+    $("#fv-del", r)?.addEventListener("click", async () => {
+      if (!confirm(`Supprimer « ${f.name} » ?`)) return;
+      closeSheet(); await safe(() => api.remove("shopping_favorites", f.id), "Liste supprimée");
+    });
+  });
 }
 
 function itemSheet(it) {
@@ -1764,7 +1892,7 @@ function checklistSheet(l) {
 /* Version 1.3 : sauvegarde, export, restauration                      */
 /* ------------------------------------------------------------------ */
 const LAST_BACKUP = "nousdeux-derniere-sauvegarde";
-const BACKUP_TABLES = ["shopping_lists", "shopping_items", "events", "tasks", "vault_items", "wishes", "special_dates", "love_notes", "checklists", "checklist_items", "schedule_blocks"];
+const BACKUP_TABLES = ["shopping_lists", "shopping_items", "events", "tasks", "vault_items", "wishes", "special_dates", "love_notes", "checklists", "checklist_items", "schedule_blocks", "shopping_favorites"];
 const backupOld = () => { const d = store.get(LAST_BACKUP, null); return !d || Date.now() - new Date(d) > 30 * 864e5; };
 const backupLate = () => !api?.demo && backupOld();
 function backupLabel() { const d = store.get(LAST_BACKUP, null); return d ? `Dernière : ${ago(d)}` : "Jamais faite"; }
@@ -1871,7 +1999,7 @@ function viewBackup() {
 }
 
 function restoreSheet(data) {
-  const labels = { shopping_lists: "Listes de courses", shopping_items: "Articles", events: "Événements", tasks: "Tâches", vault_items: "Fiches du coffre", wishes: "Envies", special_dates: "Dates importantes", love_notes: "Petits mots", checklists: "Listes modèles", checklist_items: "Éléments de listes" };
+  const labels = { shopping_lists: "Listes de courses", shopping_items: "Articles", events: "Événements", tasks: "Tâches", vault_items: "Fiches du coffre", wishes: "Envies", special_dates: "Dates importantes", love_notes: "Petits mots", checklists: "Listes modèles", checklist_items: "Éléments de listes", shopping_favorites: "Achats fréquents" };
   openSheet(`<h3>Restaurer cette sauvegarde ?</h3>
     <p class="hint">Faite le ${esc(fmtDMY.format(new Date(data.exported_at)))} · foyer « ${esc(data.household?.name || "?")} »</p>
     <div class="card" style="box-shadow:none;background:var(--bg)">${BACKUP_TABLES.map((t) => `<div class="switch"><span>${labels[t]}</span><b>${(data.tables[t] || []).length}</b></div>`).join("")}</div>
@@ -3166,7 +3294,7 @@ window.NousDeux = { S, get api() { return api; } }; // pratique pour déboguer
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "3.0.4";
+const APP_VERSION = "3.1.0";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;

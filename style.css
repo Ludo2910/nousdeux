@@ -687,3 +687,29 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
 .eta button.now { grid-column: 1 / -1; background: var(--accent); border-color: var(--accent); color: #fff; padding: 14px; }
 .eta button.now small { color: rgba(255,255,255,.85); }
 .eta b { font-size: 14px; }
+/* v3.1 — saisie automatique et achats fréquents */
+.ac { background: var(--card); border-radius: 14px; margin: -4px 0 12px; overflow: hidden; box-shadow: 0 6px 20px rgba(0,0,0,.12); }
+.ac[hidden] { display: none; }
+.ac button { display: flex; align-items: center; gap: 10px; width: 100%; border: 0; background: none; color: var(--text); font: inherit; font-size: 16px; text-align: left; padding: 11px 14px; border-top: 1px solid var(--line); cursor: pointer; }
+.ac button:first-child { border-top: 0; }
+.ac button.first { background: color-mix(in srgb, var(--accent) 12%, transparent); font-weight: 600; }
+.ac button span { width: 22px; text-align: center; }
+.ac button em { font-style: normal; color: var(--muted); }
+.ac button small { margin-left: auto; font-size: 11px; color: var(--muted); font-weight: 500; }
+.favs-head { display: flex; justify-content: space-between; align-items: baseline; margin: 6px 2px 6px; }
+.favs-head span { font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.favs { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 10px; margin-bottom: 4px; scrollbar-width: none; }
+.favs button { flex: 0 0 auto; min-width: 128px; max-width: 170px; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; border: 0; background: var(--card); color: var(--text); font: inherit; border-radius: 14px; padding: 10px 12px; text-align: left; cursor: pointer; }
+.favs .fi { font-size: 20px; line-height: 1.2; }
+.favs b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.favs small { font-size: 12px; color: var(--muted); }
+.favs .fav-empty { border: 1px dashed var(--muted); background: none; }
+.fav-items { padding: 4px 0; }
+.fav-it { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-top: 1px solid var(--line); cursor: pointer; }
+.fav-it:first-child { border-top: 0; }
+.fav-it input { width: 20px; height: 20px; accent-color: var(--accent); flex: none; margin: 0; }
+.fav-it small { color: var(--muted); }
+.fav-it.already span { color: var(--muted); }
+.emojis { display: flex; flex-wrap: wrap; gap: 6px; }
+.emojis button { width: 42px; height: 42px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); font-size: 20px; }
+.emojis button.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; }
