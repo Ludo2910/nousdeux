@@ -628,8 +628,28 @@ const SVG = {
 };
 const icon = (n, size = 22, w = 1.9) => `<svg class="ico" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SVG[n] || ""}</svg>`;
 const ROUTE_ICON = { enfants: "kid", accueil: "home", agenda: "cal", taches: "check", courses: "cart", plus: "dots", mots: "note", moments: "heart", maison: "house", coffre: "folder", raccourcis: "phone", listes: "list", notifications: "bell", activite: "pulse", recherche: "search", sauvegarde: "save", reglages: "gear", agendas: "cal", planning: "clock" };
+// v3.4 : photo choisie → petite image carrée (160 px, JPEG ≈ 10 Ko), recadrée au centre
+function pickPhoto() {
+  return new Promise((resolve) => {
+    const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*";
+    inp.onchange = () => {
+      const f = inp.files?.[0]; if (!f) return resolve(null);
+      const url = URL.createObjectURL(f), img = new Image();
+      img.onload = () => {
+        const N = 160, c = document.createElement("canvas"); c.width = c.height = N;
+        const side = Math.min(img.naturalWidth, img.naturalHeight);
+        c.getContext("2d").drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, N, N);
+        URL.revokeObjectURL(url); resolve(c.toDataURL("image/jpeg", 0.82));
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); toast("Cette image n'a pas pu être lue"); resolve(null); };
+      img.src = url;
+    };
+    inp.click();
+  });
+}
+const kidAv = (k, big = false) => k.photo ? `<img class="kav${big ? " big" : ""}" src="${esc(k.photo)}" alt="${esc(k.name)}">` : `<span class="kav${big ? " big" : ""}" style="background:${esc(k.color)}">${esc(k.emoji)}</span>`;
 const initial = (p) => esc((p?.display_name || "?").trim().charAt(0).toUpperCase());
-const avatar = (p, size = 32) => `<span class="avatar" style="width:${size}px;height:${size}px;font-size:${Math.round(size * 0.42)}px;background:${esc(p?.color || "#8e8e93")}">${initial(p)}</span>`;
+const avatar = (p, size = 32) => p?.photo ? `<img class="avatar photo" src="${esc(p.photo)}" alt="${esc(p.display_name || "")}" style="width:${size}px;height:${size}px">` : `<span class="avatar" style="width:${size}px;height:${size}px;font-size:${Math.round(size * 0.42)}px;background:${esc(p?.color || "#8e8e93")}">${initial(p)}</span>`;
 
 const ROUTES = {
   accueil: { icon: "🏠", label: "Aujourd'hui", view: viewHome },
@@ -1421,7 +1441,7 @@ function blockKids() {
   return `<div class="sect"><h2>Enfants</h2><a href="#enfants">Voir</a></div><div class="card kids-home">${list.map((k) => {
     const dep = careFor(k, today, "depose"), rec = careFor(k, today, "recupere");
     const sieste = kidLogs(k).find((l) => l.kind === "sieste" && !l.end_at && sameDay(new Date(l.at), today));
-    return `<a class="kh" href="#enfants" data-kid-go="${k.id}"><span class="kav" style="background:${esc(k.color)}">${esc(k.emoji)}</span>
+    return `<a class="kh" href="#enfants" data-kid-go="${k.id}">${kidAv(k)}
       <span class="kt"><b>${esc(k.name)}</b>${sieste ? ` <small class="pill">😴 sieste depuis ${khm(sieste.at)}</small>` : ""}
       <small>${dep ? `🎒 ${minLabel(dep.time_min)} ${dep.who === S.me.id ? "moi" : esc(personName(dep.who))}` : ""}${dep && rec ? " · " : ""}${rec ? `🚗 ${minLabel(rec.time_min)} ${rec.who === S.me.id ? "moi" : esc(personName(rec.who))}` : ""}${!dep && !rec ? "Rien de prévu aujourd'hui" : ""}</small></span></a>`;
   }).join("")}</div>`;
@@ -1463,7 +1483,7 @@ function viewKids() {
   const html = `
     <div class="top"><div><h1>Enfants</h1></div><button class="icon-btn" id="kid-new" title="Ajouter un enfant" aria-label="Ajouter un enfant">${icon("plus", 20)}</button></div>
     ${list.length > 1 ? `<div class="chips">${list.map((c) => `<button data-kid="${c.id}" class="${c.id === k.id ? "on" : ""}">${esc(c.emoji)} ${esc(c.name)}</button>`).join("")}</div>` : ""}
-    <div class="card kid-hero"><span class="kav big" style="background:${esc(k.color)}">${esc(k.emoji)}</span>
+    <div class="card kid-hero">${kidAv(k, true)}
       <div class="kt"><h2>${esc(k.name)}</h2><small>${esc(childAge(k.birth_date)) || "Date de naissance à ajouter"}${bd != null && bd <= 45 ? ` · ${bd === 0 ? "🎂 c'est son anniversaire !" : `🎂 anniversaire dans ${bd} j`}` : ""}</small></div>
       <button class="mini-btn" id="kid-edit" aria-label="Modifier">${icon("edit", 17)}</button></div>
 
@@ -1561,12 +1581,13 @@ const whoSeg = (name, val) => segHTML(name, S.members.map((m) => [m.id, m.id ===
 
 /* Fiche enfant */
 function kidSheet(k) {
-  let emoji = k?.emoji || "👶", color = k?.color || KID_COLORS[kids().length % KID_COLORS.length];
+  let emoji = k?.emoji || "👶", color = k?.color || KID_COLORS[kids().length % KID_COLORS.length], photo = k?.photo || null;
   const sz = k?.sizes || {};
   openSheet(`<h3>${k ? `Fiche de ${esc(k.name)}` : "Nouvel enfant"}</h3>
     <label class="f">Prénom</label><input id="k-name" value="${esc(k?.name || "")}" autocomplete="off">
     <label class="f">Date de naissance</label><input id="k-birth" type="date" value="${esc(k?.birth_date || "")}">
-    <label class="f">Icône</label><div class="emojis">${KID_EMOJI.map((e) => `<button type="button" data-em="${e}" class="${e === emoji ? "on" : ""}">${e}</button>`).join("")}</div>
+    <label class="f">Photo</label><div class="photo-row"><span id="k-av">${k?.photo ? `<img class="kav big" src="${esc(k.photo)}" alt="">` : `<span class="kav big" style="background:${esc(color)}">${esc(emoji)}</span>`}</span><div><button type="button" class="btn ghost small" id="k-photo">${k?.photo ? "Changer la photo" : "Ajouter une photo"}</button><button type="button" class="link" id="k-photo-del" ${k?.photo ? "" : "hidden"}>Retirer</button></div></div>
+    <label class="f">Icône (si pas de photo)</label><div class="emojis">${KID_EMOJI.map((e) => `<button type="button" data-em="${e}" class="${e === emoji ? "on" : ""}">${e}</button>`).join("")}</div>
     <label class="f">Couleur</label><div class="colors">${KID_COLORS.map((c) => `<button type="button" data-co="${c}" class="${c === color ? "on" : ""}" style="background:${c}"></button>`).join("")}</div>
     <div class="group-title">Santé</div>
     <label class="f">Allergies</label><input id="k-all" value="${esc(k?.allergies || "")}" placeholder="Aucune connue">
@@ -1582,10 +1603,14 @@ function kidSheet(k) {
     $$("[data-em]", r).forEach((b) => (b.onclick = () => { emoji = b.dataset.em; $$("[data-em]", r).forEach((x) => x.classList.toggle("on", x === b)); }));
     $$("[data-co]", r).forEach((b) => (b.onclick = () => { color = b.dataset.co; $$("[data-co]", r).forEach((x) => x.classList.toggle("on", x === b)); }));
     if (!k) setTimeout(() => $("#k-name", r)?.focus(), 200);
+    const paintAv = () => { $("#k-av", r).innerHTML = photo ? `<img class="kav big" src="${esc(photo)}" alt="">` : `<span class="kav big" style="background:${esc(color)}">${esc(emoji)}</span>`; $("#k-photo", r).textContent = photo ? "Changer la photo" : "Ajouter une photo"; $("#k-photo-del", r).hidden = !photo; };
+    $("#k-photo", r).onclick = async () => { const p = await pickPhoto(); if (p) { photo = p; paintAv(); } };
+    $("#k-photo-del", r).onclick = () => { photo = null; paintAv(); };
+    $$("[data-em], [data-co]", r).forEach((b) => b.addEventListener("click", () => setTimeout(paintAv)));
     $("#k-save", r).onclick = async () => {
       const name = $("#k-name", r).value.trim(); if (!name) return toast("Indique le prénom");
       const v = (id) => $(id, r).value.trim() || null;
-      const row = { name, birth_date: v("#k-birth"), emoji, color, allergies: v("#k-all"), doctor: v("#k-doc"), blood_type: v("#k-blood"), health_notes: v("#k-notes"),
+      const row = { name, birth_date: v("#k-birth"), emoji, color, photo, allergies: v("#k-all"), doctor: v("#k-doc"), blood_type: v("#k-blood"), health_notes: v("#k-notes"),
         sizes: { ...sz, vetements: v("#k-vet"), pointure: v("#k-pt"), couches: v("#k-co") } };
       closeSheet();
       if (k) await safe(() => api.update("children", k.id, row), "Fiche enregistrée");
@@ -3513,12 +3538,13 @@ function viewSettings() {
       <div class="theme-pick">${[["auto", "Automatique"], ["light", "Clair"], ["dark", "Sombre"]].map(([v, l]) => `<button data-theme="${v}" class="${store.get(THEME_KEY, "auto") === v ? "on" : ""}"><span class="mock ${v}"><i></i><i></i></span>${l}</button>`).join("")}</div>
       <div class="hint">« Automatique » suit le réglage de ton téléphone (clair le jour, sombre le soir si tu l'as activé). Ce choix est propre à chaque téléphone.</div></div>
     <div class="card"><h2>👤 Mon profil</h2>
+      <div class="photo-row">${avatar(me, 64)}<div><button class="btn ghost small" id="photo-pick">${me.photo ? "Changer la photo" : "Ajouter une photo"}</button>${me.photo ? `<button class="link" id="photo-del">Retirer</button>` : ""}</div></div>
       <label class="f">Prénom affiché</label><input id="name" value="${esc(me.display_name)}">
       <label class="f">Ma couleur</label>
       <div class="colors">${COLORS.map((c) => `<button data-color="${c}" class="${c === me.color ? "on" : ""}" style="background:${c}" aria-label="${c}"></button>`).join("")}</div>
       <button class="btn" id="save-profile">Enregistrer</button></div>
     <div class="card"><h2>💞 Notre foyer</h2>
-      ${S.members.map((m) => `<div class="row"><span class="dot" style="background:${esc(m.color)}"></span><div class="main"><div class="title">${esc(m.display_name)}${m.id === me.id ? " (moi)" : ""}</div></div></div>`).join("")}
+      ${S.members.map((m) => `<div class="row">${avatar(m, 30)}<div class="main"><div class="title">${esc(m.display_name)}${m.id === me.id ? " (moi)" : ""}</div></div></div>`).join("")}
       ${!S.partner ? `<div class="hint" style="margin-top:8px">Code d'invitation à donner à ton/ta partenaire :</div>` : `<div class="hint" style="margin-top:8px">Code du foyer :</div>`}
       <div class="code" style="margin-top:6px">${esc(S.household?.invite_code || "")}</div>
       <button class="btn ${S.partner ? "ghost" : ""}" id="share" style="margin-top:10px">${S.partner ? "Partager le lien de l'appli" : "Envoyer le lien d'installation"}</button></div>
@@ -3548,6 +3574,9 @@ function viewSettings() {
         S.me = { ...S.me, display_name, color }; S.members = S.members.map((m) => (m.id === me.id ? S.me : m)); render();
       };
       $("#share", root)?.addEventListener("click", shareInvite);
+      const setPhoto = async (photo) => { await safe(() => api.updateProfile({ photo }), photo ? "Photo enregistrée" : "Photo retirée"); S.me = { ...S.me, photo }; S.members = S.members.map((m) => (m.id === me.id ? S.me : m)); render(); };
+      $("#photo-pick", root)?.addEventListener("click", async () => { const p = await pickPhoto(); if (p) setPhoto(p); });
+      $("#photo-del", root)?.addEventListener("click", () => setPhoto(null));
       $("#install", root)?.addEventListener("click", async () => { deferredInstall.prompt(); deferredInstall = null; });
       $("#logout", root)?.addEventListener("click", async () => { if (confirm("Se déconnecter ?")) { await api.signOut(); store.del(CACHE); location.hash = ""; boot(); } });
       $("#switch", root)?.addEventListener("click", async () => { api.switchUser(); await start(); toast(`Tu es maintenant ${S.me.display_name}`); });
@@ -3704,7 +3733,7 @@ window.NousDeux = { S, get api() { return api; } }; // pratique pour déboguer
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "3.3.0";
+const APP_VERSION = "3.4.0";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;

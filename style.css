@@ -761,3 +761,10 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
 .row.ct .main { cursor: pointer; }
 .row.ct a.mini-btn { text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
 .pkid { position: absolute; right: 2px; z-index: 4; height: 16px; line-height: 16px; padding: 0 6px; border-radius: 8px; font-size: 10.5px; font-weight: 700; color: #fff; background: var(--c); box-shadow: 0 1px 4px rgba(0,0,0,.25); white-space: nowrap; max-width: 92%; overflow: hidden; text-overflow: ellipsis; }
+/* v3.4 — photos */
+img.avatar.photo, img.kav { object-fit: cover; border-radius: 50%; display: inline-block; flex: none; background: var(--line); }
+img.kav { width: 40px; height: 40px; }
+img.kav.big { width: 60px; height: 60px; }
+.photo-row { display: flex; align-items: center; gap: 14px; margin: 4px 0 8px; }
+.photo-row > div { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.photo-row .btn { margin: 0; }
