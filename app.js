@@ -3736,6 +3736,11 @@ function blockSheet(b, ctx = {}) {
         <div class="wdays">${JOURS_ORDRE.map((d) => `<button type="button" data-wd="${d}" class="${wd.has(d) ? "on" : ""}">${JOURS_COURTS[d]}</button>`).join("")}</div>
         <div class="chips" style="margin-top:8px"><button type="button" id="wd-lv">Lun → Ven</button><button type="button" id="wd-we">Week-end</button><button type="button" id="wd-all">Tous les jours</button></div>
       </div>
+      ${kids().length ? `<label class="f">Les enfants</label><div class="card kidcare">${kids().map((kd) => ["depose", "recupere"].map((kind) => {
+        const ex = blockCare(kd, kind, b, date);
+        const t = ex?.time_min ?? (kind === "depose" ? start : end);
+        return `<div class="kc-row"><label class="kc-l"><input type="checkbox" data-kc="${kd.id}:${kind}" ${ex ? "checked" : ""}><span>${kind === "depose" ? "🎒 Je dépose" : "🚗 Je récupère"} <b>${esc(kd.name)}</b></span></label><select data-kt="${kd.id}:${kind}" ${ex ? "" : "disabled"}>${opts(Math.round(t / 15) * 15, 0, 1425)}</select></div>`;
+      }).join("")).join("")}</div><p class="hint" style="margin-top:4px">${S.partner ? `${esc(S.partner.display_name)} est prévenu(e) et le voit dans son planning.` : "Visible dans le planning et sur la page Enfants."}</p>` : ""}
       <button class="btn" type="submit">${isNew ? "Ajouter" : "Enregistrer"}</button>
       ${isNew ? "" : b.weekdays ? `<button class="btn ghost" type="button" id="del-one">Retirer seulement le ${esc(new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric" }).format(date))}</button><button class="btn danger" type="button" id="del">Supprimer pour toutes les semaines</button>` : `<button class="btn danger" type="button" id="del">Supprimer</button>`}
     </form>`, (root) => {
@@ -3755,6 +3760,12 @@ function blockSheet(b, ctx = {}) {
     $("#wd-we", root).onclick = () => setWd([6, 0]);
     $("#wd-all", root).onclick = () => setWd([0, 1, 2, 3, 4, 5, 6]);
     f.start.onchange = () => { if (+f.end.value <= +f.start.value) f.end.value = String(Math.min(1440, +f.start.value + 60)); };
+    $$("[data-kc]", root).forEach((c) => (c.onchange = () => {
+      const sel = $(`[data-kt="${c.dataset.kc}"]`, root); sel.disabled = !c.checked;
+      // heure proposée : début du créneau pour déposer, fin pour récupérer
+      if (c.checked && !blockCare.touched?.[c.dataset.kc]) sel.value = String(c.dataset.kc.endsWith("depose") ? +f.start.value : Math.min(1425, +f.end.value));
+    }));
+    $$("[data-kt]", root).forEach((x) => x.addEventListener("change", () => ((blockCare.touched ||= {})[x.dataset.kt] = true)));
     f.onsubmit = async (e) => {
       e.preventDefault();
       const st = +f.start.value, en = +f.end.value;
@@ -3765,12 +3776,54 @@ function blockSheet(b, ctx = {}) {
       const row = { kind: k, label: f.label.value.trim() || PLAN_KINDS[k][1], away: f.away.checked, start_min: st, end_min: en,
         weekdays: weekly ? days : null, on_date: weekly ? null : (b?.on_date || ymd(date)) };
       closeSheet();
+      const care = $$("[data-kc]", root).map((c) => { const [kid, kind] = c.dataset.kc.split(":"); return { kid, kind, on: c.checked, time: +$(`[data-kt="${c.dataset.kc}"]`, root).value }; });
+      blockCare.touched = {};
       if (isNew) await safe(() => api.insert("schedule_blocks", { household_id: S.household.id, profile_id: S.me.id, skip_dates: [], ...row }), "🕒 Créneau ajouté");
       else await safe(() => api.update("schedule_blocks", b.id, row), "Enregistré");
+      // dépose / récupère les enfants : enregistré dans la garde (et l'autre est prévenu)
+      for (const c of care) {
+        const kd = kids().find((x) => x.id === c.kid); if (!kd) continue;
+        const had = blockCare(kd, c.kind, b, date);
+        if (!c.on && !had) continue;
+        if (!c.on || (had && (had.time_min !== c.time || (weekly ? had.on_date : !had.on_date)))) await dropCare(kd, c.kind, b ? (b.weekdays || null) : null, b ? (b.on_date || null) : null);
+        if (c.on && !(had && had.time_min === c.time && (weekly ? !had.on_date : had.on_date))) await setCare(kd, c.kind, c.time, weekly ? days : null, weekly ? null : row.on_date);
+      }
+      if (care.some((c) => c.on)) toast("👶 Garde des enfants mise à jour");
     };
     $("#del-one", root)?.addEventListener("click", async () => { closeSheet(); await safe(() => api.update("schedule_blocks", b.id, { skip_dates: [...(b.skip_dates || []), ymd(date)] }), "Retiré pour ce jour"); });
     $("#del", root)?.addEventListener("click", async () => { if (confirm("Supprimer ce créneau ?")) { closeSheet(); await safe(() => api.remove("schedule_blocks", b.id), "Supprimé"); } });
   });
+}
+
+// La garde « à moi » qui correspond à un créneau (mêmes jours, ou même date)
+function blockCare(kd, kind, b, date) {
+  const mine = (S.child_care || []).filter((c) => c.child_id === kd.id && c.kind === kind && c.who === S.me.id);
+  if (b?.weekdays) return mine.find((c) => !c.on_date && b.weekdays.every((d) => (c.weekdays || []).map(Number).includes(d))) || null;
+  const d = b?.on_date || ymd(date);
+  return mine.find((c) => c.on_date === d) || null;
+}
+async function setCare(kd, kind, time, days, onDate) {
+  if (days) {
+    // ces jours-là, c'est moi : on retire ces jours des autres lignes habituelles
+    for (const c of (S.child_care || []).filter((c) => c.child_id === kd.id && c.kind === kind && !c.on_date && (c.weekdays || []).some((d) => days.includes(Number(d))))) {
+      const rest = c.weekdays.map(Number).filter((d) => !days.includes(d));
+      if (rest.length) await api.update("child_care", c.id, { weekdays: rest }); else await api.remove("child_care", c.id);
+    }
+    await api.insert("child_care", { household_id: S.household.id, child_id: kd.id, kind, who: S.me.id, time_min: time, on_date: null, weekdays: days, place: null });
+  } else {
+    const one = (S.child_care || []).find((c) => c.child_id === kd.id && c.kind === kind && c.on_date === onDate);
+    if (one) await api.update("child_care", one.id, { who: S.me.id, time_min: time });
+    else await api.insert("child_care", { household_id: S.household.id, child_id: kd.id, kind, who: S.me.id, time_min: time, on_date: onDate, weekdays: null, place: null });
+  }
+}
+async function dropCare(kd, kind, days, onDate) {
+  const mine = (S.child_care || []).filter((c) => c.child_id === kd.id && c.kind === kind && c.who === S.me.id);
+  if (days) {
+    for (const c of mine.filter((c) => !c.on_date && (c.weekdays || []).some((d) => days.includes(Number(d))))) {
+      const rest = c.weekdays.map(Number).filter((d) => !days.includes(d));
+      if (rest.length) await api.update("child_care", c.id, { weekdays: rest }); else await api.remove("child_care", c.id);
+    }
+  } else for (const c of mine.filter((c) => c.on_date === onDate)) await api.remove("child_care", c.id);
 }
 
 /* ------------------------------------------------------------------ */
@@ -4530,7 +4583,7 @@ window.NousDeux = { S, get api() { return api; } }; // pratique pour déboguer
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "4.1.1";
+const APP_VERSION = "4.2.0";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;
