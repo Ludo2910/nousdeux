@@ -774,7 +774,8 @@ function render() {
     ${api.demo ? `<div class="demo-banner">Mode démo — vous êtes <b>${esc(S.me.display_name)}</b> · <a href="#reglages" style="color:inherit">changer</a></div>` : ""}
     <main class="screen">${html}</main>
     ${fab ? `<button class="fab" id="fab" aria-label="Ajouter">+</button>` : ""}
-    <nav class="bottom"><div class="side-brand"><span class="avatars">${avatar(S.me, 26)}${S.partner ? avatar(S.partner, 26) : ""}</span><b>NousDeux</b></div>${Object.entries(ROUTES).filter(([, v]) => !v.hidden).map(([k, v]) => `<a href="#${k}" data-k="${k}" class="${k === r || (ROUTES[r].parent === k && !SIDE_EXTRA.includes(r)) ? "on" : ""}"><span style="--app:${APP_COLORS[k] || (k === "accueil" ? "#5B4FE0" : "#8E8E93")}">${icon(ROUTE_ICON[k], 24)}</span>${v.label}${k === "mots" && unreadNotes() ? `<i class="badge">${unreadNotes()}</i>` : k === "plus" && backupLate() ? `<i class="badge">!</i>` : ""}</a>`).join("")}
+    <nav class="bottom"><div class="side-brand"><span class="avatars">${avatar(S.me, 26)}${S.partner ? avatar(S.partner, 26) : ""}</span><b>NousDeux</b></div>${Object.entries(ROUTES).filter(([, v]) => !v.hidden).map(([k, v]) => `<a href="#${k}" data-k="${k}" class="${k === r || (ROUTES[r].parent === k && !SIDE_EXTRA.includes(r)) ? "on" : ""} ${(store.get(DOCK_KEY, null) || DOCK_DEFAULT).includes(k) ? "" : "dock-off"}" style="${(() => { const d = store.get(DOCK_KEY, null) || DOCK_DEFAULT; return d.includes(k) ? `--o:${d.indexOf(k)}` : ""; })()}"><span style="--app:${APP_COLORS[k] || (k === "accueil" ? "#5B4FE0" : "#8E8E93")}">${icon(ROUTE_ICON[k], 24)}</span>${v.label}${k === "mots" && unreadNotes() ? `<i class="badge">${unreadNotes()}</i>` : k === "plus" && backupLate() ? `<i class="badge">!</i>` : ""}</a>`).join("")}
+      ${(() => { const dock = store.get(DOCK_KEY, null) || DOCK_DEFAULT; return dock.filter((k) => ROUTES[k] && ROUTES[k].hidden).map((k) => `<a href="#${k}" data-k="${k}" class="dock-only ${k === r ? "on" : ""}" style="--o:${dock.indexOf(k)}"><span style="--app:${APP_COLORS[k] || "#8E8E93"}">${icon(ROUTE_ICON[k], 24)}</span>${ROUTES[k].label}</a>`).join(""); })()}
       <div class="side-sep">Raccourcis</div>${SIDE_EXTRA.map((k) => `<a href="#${k}" class="side-only ${k === r ? "on" : ""}"><span>${icon(ROUTE_ICON[k], 20)}</span>${ROUTES[k].label}${k === "mots" && unreadNotes() ? `<i class="badge">${unreadNotes()}</i>` : ""}</a>`).join("")}
       <div class="side-me">${esc(S.me.display_name)}${S.partner ? ` &amp; ${esc(S.partner.display_name)}` : ""}</div></nav>`;
   if (fab) $("#fab").onclick = fab;
@@ -2309,6 +2310,80 @@ function appTile(k, label, color, extra = "") {
     : `<span class="app-ic" style="background:${color}">${icon(appIcon(k), 28, 2)}</span>`;
   return `<button class="app" data-app="${k}" ${extra}>${inner}${b ? `<b class="app-badge">${b}</b>` : ""}<span class="app-l">${esc(label)}</span></button>`;
 }
+const APP_LIST = { jour: "Ma journée", agenda: "Agenda", courses: "Courses", taches: "Tâches", mots: "Messages", planning: "Planning", famille: "Famille", rentre: "Je rentre",
+  maison: "Maison", listes: "Listes", coffre: "Coffre", recherche: "Recherche", ajouter: "Ajouter", reglages_f: "Réglages",
+  enfants: "Enfants", sante: "Santé", recettes: "Recettes", moments: "Moments", notifications: "Notifications", agendas: "Agendas", raccourcis: "Raccourcis", sauvegarde: "Sauvegarde", activite: "Activité", reglages: "Réglages", plus: "Plus" };
+const APP_DEFAULT = ["jour", "agenda", "courses", "taches", "mots", "planning", "famille", "rentre", "maison", "listes", "coffre", "recherche", "ajouter", "reglages_f"];
+const APPS_KEY = "nousdeux-icones", DOCK_KEY = "nousdeux-dock", DOCK_DEFAULT = ["accueil", "agenda", "courses", "taches", "mots"];
+function appLayout() {
+  const saved = store.get(APPS_KEY, null);
+  let order = (saved?.order || APP_DEFAULT).filter((k) => APP_LIST[k]);
+  const hidden = (saved?.hidden || []).filter((k) => APP_LIST[k]);
+  for (const k of APP_DEFAULT) if (!order.includes(k) && !hidden.includes(k)) order.push(k);
+  return { order, hidden };
+}
+const saveLayout = (l) => store.set(APPS_KEY, l);
+// Mode « modifier » : appui long sur une icône, glisser pour déplacer, « − » pour retirer
+function bindSpringEdit(root) {
+  const grid = $("#apps", root); if (!grid) return;
+  if (!S.springEdit) {
+    let t = null, sx = 0, sy = 0;
+    grid.addEventListener("pointerdown", (e) => { if (!e.target.closest(".app")) return; sx = e.clientX; sy = e.clientY; t = setTimeout(() => { bindSpringEdit.justLong = true; navigator.vibrate?.(15); S.springEdit = true; render(); }, 480); });
+    const cancel = (e) => { if (t && (!e || e.type !== "pointermove" || Math.hypot(e.clientX - sx, e.clientY - sy) > 8)) { clearTimeout(t); t = null; } };
+    grid.addEventListener("pointermove", cancel); grid.addEventListener("pointerup", () => cancel()); grid.addEventListener("pointercancel", () => cancel());
+    grid.addEventListener("contextmenu", (e) => e.preventDefault());
+    return;
+  }
+  const L = appLayout();
+  const persist = () => { L.order = [...$$(".app[data-key]", grid).map((b) => b.dataset.key), ...L.order.filter((k) => L.hidden.includes(k))].filter((k, i, a) => a.indexOf(k) === i && !L.hidden.includes(k)); saveLayout(L); };
+  $$(".app[data-key]", grid).forEach((b) => {
+    const rm = document.createElement("span"); rm.className = "app-rm"; rm.textContent = "−"; rm.setAttribute("aria-label", "Retirer"); b.appendChild(rm);
+    rm.addEventListener("pointerdown", (e) => e.stopPropagation());
+    rm.addEventListener("click", (e) => { e.stopPropagation(); L.hidden.push(b.dataset.key); L.order = L.order.filter((k) => k !== b.dataset.key); saveLayout(L); render(); });
+  });
+  let drag = null;
+  grid.addEventListener("pointerdown", (e) => {
+    const b = e.target.closest(".app[data-key]"); if (!b || e.target.closest(".app-rm")) return;
+    e.preventDefault(); b.setPointerCapture(e.pointerId);
+    const r = b.getBoundingClientRect();
+    drag = { b, dx: e.clientX - r.left, dy: e.clientY - r.top, ghost: b.cloneNode(true) };
+    Object.assign(drag.ghost.style, { position: "fixed", left: r.left + "px", top: r.top + "px", width: r.width + "px", zIndex: 999, pointerEvents: "none", transform: "scale(1.12)" });
+    drag.ghost.classList.add("ghost"); document.body.appendChild(drag.ghost); b.classList.add("placeholder");
+  });
+  grid.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    drag.ghost.style.left = e.clientX - drag.dx + "px"; drag.ghost.style.top = e.clientY - drag.dy + "px";
+    const over = document.elementFromPoint(e.clientX, e.clientY)?.closest(".app[data-key]");
+    if (over && over !== drag.b && grid.contains(over)) {
+      const items = $$(".app[data-key]", grid);
+      grid.insertBefore(drag.b, items.indexOf(over) > items.indexOf(drag.b) ? over.nextSibling : over);
+    }
+  });
+  const end = () => { if (!drag) return; drag.ghost.remove(); drag.b.classList.remove("placeholder"); drag = null; persist(); };
+  grid.addEventListener("pointerup", end); grid.addEventListener("pointercancel", end);
+  $("#ed-done", root).onclick = () => { S.springEdit = false; render(); };
+  $("#ed-reset", root).onclick = () => { if (!confirm("Remettre les icônes et le dock comme au départ ?")) return; store.set(APPS_KEY, null); store.set(DOCK_KEY, null); render(); };
+  $("#ed-add", root).onclick = () => {
+    const off = Object.keys(APP_LIST).filter((k) => !L.order.includes(k) || L.hidden.includes(k));
+    openSheet(`<h3>Ajouter une icône à l'écran</h3>${off.length ? `<div class="apps in sheet-apps">${off.map((k) => `<button class="app" data-put="${k}"><span class="app-ic${FOLDERS[k] ? " folder" : ""}" style="background:${FOLDERS[k] ? "var(--muted)" : APP_COLORS[k] || ({ rentre: "#0EA5E9", ajouter: "#1C1C1E" }[k]) || "#8E8E93"}">${FOLDERS[k] ? "" : icon(appIcon(k), 28, 2)}</span><span class="app-l dark">${esc(APP_LIST[k])}</span></button>`).join("")}</div>` : `<p class="hint">Toutes les icônes sont déjà sur l'écran.</p>`}`, (r) => {
+      $$("[data-put]", r).forEach((b) => (b.onclick = () => { const k = b.dataset.put; L.hidden = L.hidden.filter((x) => x !== k); if (!L.order.includes(k)) L.order.push(k); saveLayout(L); closeSheet(); render(); }));
+    });
+  };
+  $("#ed-dock", root).onclick = dockSheet;
+}
+function dockSheet() {
+  let dock = store.get(DOCK_KEY, null) || DOCK_DEFAULT.slice();
+  const choices = ["accueil", "agenda", "courses", "taches", "mots", "planning", "enfants", "sante", "recettes", "jour", "maison", "listes", "coffre", "moments", "recherche"];
+  const paint = (r) => {
+    $("#dk-list", r).innerHTML = choices.map((k) => `<label class="dk-row"><input type="checkbox" data-dk="${k}" ${dock.includes(k) ? "checked" : ""} ${k === "accueil" ? "disabled" : ""}><span class="h-ic" style="background:${APP_COLORS[k] || "#5B4FE0"}">${icon(ROUTE_ICON[k] || "home", 18, 2.2)}</span><span>${esc(ROUTES[k]?.label || k)}</span>${dock.includes(k) ? `<b class="dk-n">${dock.indexOf(k) + 1}</b>` : ""}</label>`).join("");
+    $$("[data-dk]", r).forEach((c) => (c.onchange = () => {
+      const k = c.dataset.dk;
+      if (c.checked) { if (dock.length >= 5) { c.checked = false; return toast("5 icônes maximum : retire d'abord une icône"); } dock.push(k); } else dock = dock.filter((x) => x !== k);
+      store.set(DOCK_KEY, dock); paint(r); render();
+    }));
+  };
+  openSheet(`<h3>Le dock (en bas de l'écran)</h3><p class="hint" style="margin-top:0">Choisis jusqu'à 5 icônes, dans l'ordre où tu les coches. Il reste sur cet appareil.</p><div class="card" id="dk-list"></div>`, paint);
+}
 function viewSpring() {
   const now = new Date();
   const nextEv = allEvents().filter((e) => new Date(e.start_at) >= (e.all_day ? startOfDay(now) : now)).sort((a, b) => a.start_at.localeCompare(b.start_at))[0];
@@ -2318,12 +2393,8 @@ function viewSpring() {
   const k0 = kids()[0];
   const care = k0 ? ["depose", "recupere"].map((kd) => careFor(k0, now, kd)).filter(Boolean) : [];
   const unread = (S.love_notes || []).filter((n) => n.from_id !== S.me.id && !n.read_at).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
-  const apps = [
-    ["jour", "Ma journée"], ["agenda", "Agenda"], ["courses", "Courses"], ["taches", "Tâches"],
-    ["mots", "Messages"], ["planning", "Planning"], ["famille", "Famille"], ["rentre", "Je rentre"],
-    ["maison", "Maison"], ["listes", "Listes"], ["coffre", "Coffre"], ["recherche", "Recherche"],
-    ["ajouter", "Ajouter"], ["reglages_f", "Réglages"],
-  ];
+  const lay = appLayout();
+  const apps = lay.order.filter((k) => !lay.hidden.includes(k)).map((k) => [k, APP_LIST[k]]);
   const col = (k) => ({ rentre: "#0EA5E9", ajouter: "#1C1C1E" }[k] || APP_COLORS[k] || "#8E8E93");
   const html = `<div class="spring">
     <div class="widgets">
@@ -2333,16 +2404,19 @@ function viewSpring() {
         : `<a class="wdg" href="#courses"><small>Courses</small><b>${appBadge("courses")} article${appBadge("courses") > 1 ? "s" : ""}</b><small>à acheter</small></a>`}
       ${unread ? `<a class="wdg wide" href="#mots"><small>Message de ${esc(personName(unread.from_id))}</small><b>${unread.hidden ? "🔒 Un mot secret" : esc(unread.body || "📷 Une photo")}</b></a>` : ""}
     </div>
-    <div class="apps">${apps.map(([k, l]) => appTile(k, l, col(k))).join("")}</div>
-    <button class="wall-btn" id="wall">Changer le fond d'écran</button>
+    ${S.springEdit ? `<div class="edit-bar"><button id="ed-add">+ Icône</button><button id="ed-dock">Dock</button><button id="ed-reset">Par défaut</button><button id="ed-done" class="on">Terminé</button></div>` : ""}
+    <div class="apps ${S.springEdit ? "editing" : ""}" id="apps">${apps.map(([k, l]) => appTile(k, l, col(k), S.springEdit ? `data-key="${k}"` : "")).join("")}</div>
+    ${S.springEdit ? `<p class="edit-hint">Fais glisser une icône pour la déplacer · touche « − » pour la retirer de l'écran</p>` : `<div class="spring-foot"><button class="wall-btn" id="wall">Fond d'écran</button><button class="wall-btn" id="edit">Modifier l'écran</button></div>`}
   </div>`;
   return {
     html,
     mount(root) {
       document.body.classList.add("on-spring");
       $(".screen", root).style.background = wall();
-      $$("[data-app]", root).forEach((b) => (b.onclick = () => openApp(b.dataset.app)));
-      $("#wall", root).onclick = wallSheet;
+      $$("[data-app]", root).forEach((b) => (b.onclick = (e) => { if (S.springEdit || bindSpringEdit.justLong) { e.preventDefault(); bindSpringEdit.justLong = false; return; } openApp(b.dataset.app); }));
+      $("#wall", root)?.addEventListener("click", wallSheet);
+      $("#edit", root)?.addEventListener("click", () => { S.springEdit = true; render(); });
+      bindSpringEdit(root);
       clearInterval(render.clock);
       render.clock = setInterval(() => { const c = $("#sp-clock"); if (!c) return clearInterval(render.clock); const d = new Date(); c.textContent = `${pad(d.getHours())}:${pad(d.getMinutes())}`; }, 15000);
     },
@@ -4403,7 +4477,7 @@ window.NousDeux = { S, get api() { return api; } }; // pratique pour déboguer
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "4.0.0";
+const APP_VERSION = "4.1.0";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;
