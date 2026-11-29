@@ -1514,7 +1514,8 @@ function ago(d) {
 function careFor(kid, date, kind) {
   const d = ymd(date), dow = date.getDay();
   const rows = (S.child_care || []).filter((c) => c.child_id === kid.id && c.kind === kind);
-  return rows.find((c) => c.on_date === d) || rows.find((c) => !c.on_date && (c.weekdays || []).map(Number).includes(dow)) || null;
+  const rec = rows.filter((c) => !c.on_date && (c.weekdays || []).map(Number).includes(dow) && weekOk(c.every_weeks, c.anchor_date, date));
+  return rows.find((c) => c.on_date === d) || rec.find((c) => (c.every_weeks || 1) > 1) || rec[0] || null;
 }
 const kidLogs = (kid) => (S.child_log || []).filter((l) => l.child_id === kid.id).sort((a, b) => String(b.at).localeCompare(String(a.at)));
 const careLine = (c, kind) => c ? `<b>${minLabel(c.time_min)}</b> · ${c.who === S.me.id ? "moi" : esc(personName(c.who))}${c.place ? ` · ${esc(c.place)}` : ""}` : `<span class="muted">personne de prévu</span>`;
@@ -3562,10 +3563,17 @@ const minLabel = (m) => (m >= 1440 ? "minuit" : `${Math.floor(m / 60)}h${pad(m %
 const minTime = (m) => `${pad(Math.floor(m / 60) % 24)}:${pad(m % 60)}`;
 const mondayOf = (d) => addDays(startOfDay(d), -((d.getDay() + 6) % 7));
 
+// v4.4 : « une semaine sur deux » — compte les semaines depuis la semaine de départ
+function weekOk(every, anchor, date) {
+  const e = Number(every) || 1; if (e <= 1 || !anchor) return true;
+  const w = Math.round((mondayOf(date) - mondayOf(dateFromYMD(anchor))) / 604800000);
+  return ((w % e) + e) % e === 0;
+}
+const rythme = (e) => (!e || e <= 1 ? "chaque semaine" : e === 2 ? "1 sem. sur 2" : `toutes les ${e} sem.`);
 function occurs(b, date) {
   const k = ymd(date);
   if (b.on_date) return b.on_date === k;
-  return (b.weekdays || []).includes(date.getDay()) && !(b.skip_dates || []).includes(k);
+  return (b.weekdays || []).map(Number).includes(date.getDay()) && weekOk(b.every_weeks, b.anchor_date, date) && !(b.skip_dates || []).includes(k);
 }
 function dayBlocks(pid, date) {
   return (S.schedule_blocks || []).filter((b) => b.profile_id === pid && occurs(b, date)).sort((a, b) => a.start_min - b.start_min || b.end_min - a.end_min);
@@ -3662,7 +3670,7 @@ function viewPlanning() {
         const i = pos.get(b.id), top = Math.max((st - h0 * 60) * PX, laneBottom[i] || 0);
         const hh = Math.max(17, (en - h0 * 60) * PX - top); laneBottom[i] = top + hh;
         return `<div class="pblock k-${esc(b.kind)} ${b.away ? "" : "home"} ${hh < 30 ? "thin" : ""} ${b.exception_of ? "exc" : ""} ${b.cancelled ? "cancel" : ""}" data-blk="${b.id}" title="${b.exception_of ? "Changement exceptionnel" : ""}" style="top:${top}px;height:${hh - 2}px;left:${(i / n) * 100}%;width:calc(${100 / n}% - 3px);--c:${color}">
-          <b>${b.exception_of ? '<i class="exc-ic">⚡</i>' : ""}${b.cancelled ? "Annulé · " : `<time>${minLabel(b.start_min)}</time> `}<span class="kic">${ic}</span>${esc(b.label)}${hh < 30 && !b.cancelled ? ` <small>→ ${minLabel(b.end_min)}</small>` : ""}</b>${hh >= 30 && !b.cancelled ? `<small>→ ${minLabel(b.end_min)}${b.weekdays ? " · chaque semaine" : b.exception_of ? " · exceptionnel" : ""}</small>` : ""}${hh >= 44 && b.note ? `<small>${esc(b.note)}</small>` : ""}</div>`; }).join("")}
+          <b>${b.exception_of ? '<i class="exc-ic">⚡</i>' : ""}${b.cancelled ? "Annulé · " : `<time>${minLabel(b.start_min)}</time> `}<span class="kic">${ic}</span>${esc(b.label)}${hh < 30 && !b.cancelled ? ` <small>→ ${minLabel(b.end_min)}</small>` : ""}</b>${hh >= 30 && !b.cancelled ? `<small>→ ${minLabel(b.end_min)}${b.weekdays ? " · " + rythme(b.every_weeks) : b.exception_of ? " · exceptionnel" : ""}</small>` : ""}${hh >= 44 && b.note ? `<small>${esc(b.note)}</small>` : ""}</div>`; }).join("")}
     </div>`;
   };
   const html = head + `
@@ -3738,6 +3746,9 @@ function blockSheet(b, ctx = {}) {
       <div id="wdbox" ${rep === "semaine" ? "" : 'style="display:none"'}>
         <div class="wdays">${JOURS_ORDRE.map((d) => `<button type="button" data-wd="${d}" class="${wd.has(d) ? "on" : ""}">${JOURS_COURTS[d]}</button>`).join("")}</div>
         <div class="chips" style="margin-top:8px"><button type="button" id="wd-lv">Lun → Ven</button><button type="button" id="wd-we">Week-end</button><button type="button" id="wd-all">Tous les jours</button></div>
+        <div class="two" style="margin-top:6px"><div><label class="f">Rythme</label><select name="every">${[[1, "Chaque semaine"], [2, "Une semaine sur deux"], [3, "Toutes les 3 semaines"], [4, "Toutes les 4 semaines"]].map(([v, l]) => `<option value="${v}" ${v === (b?.every_weeks || 1) ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+        <div id="anchorbox" ${(b?.every_weeks || 1) > 1 ? "" : 'style="display:none"'}><label class="f">À partir de la semaine du</label><input type="date" name="anchor" value="${esc(b?.anchor_date || ymd(mondayOf(date)))}"></div></div>
+        <p class="hint" id="every-hint" ${(b?.every_weeks || 1) > 1 ? "" : 'style="display:none"'}>Ex. : garde alternée, piscine une semaine sur deux, astreinte… Choisis une semaine où le créneau a lieu.</p>
       </div>
       ${kids().length ? `<label class="f">Les enfants</label><div class="card kidcare">${kids().map((kd) => ["depose", "recupere"].map((kind) => {
         const ex = blockCare(kd, kind, b, date);
@@ -3759,6 +3770,7 @@ function blockSheet(b, ctx = {}) {
     $('.seg[data-seg="rep"]', root).addEventListener("change", () => ($("#wdbox", root).style.display = segVal(root, "rep") === "semaine" ? "" : "none"));
     const setWd = (arr) => $$("[data-wd]", root).forEach((x) => x.classList.toggle("on", arr.includes(+x.dataset.wd)));
     $$("[data-wd]", root).forEach((x) => (x.onclick = () => x.classList.toggle("on")));
+    f.every.onchange = () => { const on = +f.every.value > 1; $("#anchorbox", root).style.display = on ? "" : "none"; $("#every-hint", root).style.display = on ? "" : "none"; };
     $("#wd-lv", root).onclick = () => setWd([1, 2, 3, 4, 5]);
     $("#wd-we", root).onclick = () => setWd([6, 0]);
     $("#wd-all", root).onclick = () => setWd([0, 1, 2, 3, 4, 5, 6]);
@@ -3778,6 +3790,8 @@ function blockSheet(b, ctx = {}) {
       if (weekly && !days.length) return toast("⚠️ Choisis au moins un jour");
       const row = { kind: k, label: f.label.value.trim() || PLAN_KINDS[k][1], away: f.away.checked, start_min: st, end_min: en,
         weekdays: weekly ? days : null, on_date: weekly ? null : (b?.on_date || ymd(date)) };
+      const every = weekly ? +f.every.value || 1 : 1;
+      if (every > 1 || (b?.every_weeks || 1) > 1) Object.assign(row, { every_weeks: every, anchor_date: every > 1 ? ymd(mondayOf(f.anchor.value ? dateFromYMD(f.anchor.value) : date)) : null });
       closeSheet();
       const care = $$("[data-kc]", root).map((c) => { const [kid, kind] = c.dataset.kc.split(":"); return { kid, kind, on: c.checked, time: +$(`[data-kt="${c.dataset.kc}"]`, root).value }; });
       blockCare.touched = {};
@@ -3789,7 +3803,7 @@ function blockSheet(b, ctx = {}) {
         const had = blockCare(kd, c.kind, b, date);
         if (!c.on && !had) continue;
         if (!c.on || (had && (had.time_min !== c.time || (weekly ? had.on_date : !had.on_date)))) await dropCare(kd, c.kind, b ? (b.weekdays || null) : null, b ? (b.on_date || null) : null);
-        if (c.on && !(had && had.time_min === c.time && (weekly ? !had.on_date : had.on_date))) await setCare(kd, c.kind, c.time, weekly ? days : null, weekly ? null : row.on_date);
+        if (c.on && !(had && had.time_min === c.time && (weekly ? !had.on_date : had.on_date))) await setCare(kd, c.kind, c.time, weekly ? days : null, weekly ? null : row.on_date, row.every_weeks || 1, row.anchor_date || null);
       }
       if (care.some((c) => c.on)) toast("👶 Garde des enfants mise à jour");
     };
@@ -3868,11 +3882,15 @@ function excSheet(date, ex = null) {
 // La garde « à moi » qui correspond à un créneau (mêmes jours, ou même date)
 function blockCare(kd, kind, b, date) {
   const mine = (S.child_care || []).filter((c) => c.child_id === kd.id && c.kind === kind && c.who === S.me.id);
-  if (b?.weekdays) return mine.find((c) => !c.on_date && b.weekdays.every((d) => (c.weekdays || []).map(Number).includes(d))) || null;
+  if (b?.weekdays) return mine.find((c) => !c.on_date && (c.every_weeks || 1) === (b.every_weeks || 1) && b.weekdays.every((d) => (c.weekdays || []).map(Number).includes(d))) || null;
   const d = b?.on_date || ymd(date);
   return mine.find((c) => c.on_date === d) || null;
 }
-async function setCare(kd, kind, time, days, onDate) {
+async function setCare(kd, kind, time, days, onDate, every = 1, anchor = null) {
+  if (days && every > 1) {
+    // une semaine sur deux : on ne touche pas à la garde habituelle de l'autre, elle reprend les autres semaines
+    return api.insert("child_care", { household_id: S.household.id, child_id: kd.id, kind, who: S.me.id, time_min: time, on_date: null, weekdays: days, place: null, every_weeks: every, anchor_date: anchor });
+  }
   if (days) {
     // ces jours-là, c'est moi : on retire ces jours des autres lignes habituelles
     for (const c of (S.child_care || []).filter((c) => c.child_id === kd.id && c.kind === kind && !c.on_date && (c.weekdays || []).some((d) => days.includes(Number(d))))) {
@@ -4653,7 +4671,7 @@ window.NousDeux = { S, get api() { return api; } }; // pratique pour déboguer
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "4.3.1";
+const APP_VERSION = "4.4.0";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;
