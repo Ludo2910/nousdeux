@@ -630,6 +630,7 @@ const SVG = {
   check: '<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="M8 12.5l3 3 5-6"/>',
   dots: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M4.6 4.6l1.8 1.8M17.6 17.6l1.8 1.8M2.5 12H5M19 12h2.5M4.6 19.4l1.8-1.8M17.6 6.4l1.8-1.8"/>',
   book: '<path d="M5 4.5h9a3 3 0 0 1 3 3V20H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h9"/><path d="M9 8h5"/>',
   health: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/><path d="M8.5 11.5h2l1-2 1.5 4 1-2h1.5"/>',
   kid: '<circle cx="12" cy="8" r="3.2"/><path d="M6.5 20c.6-3.6 2.8-5.6 5.5-5.6s4.9 2 5.5 5.6"/><path d="M10.4 6.2c.6-.9 1.6-1.4 2.6-1.1"/>',
@@ -654,7 +655,7 @@ const SVG = {
   down: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
 };
 const icon = (n, size = 22, w = 1.9) => `<svg class="ico" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SVG[n] || ""}</svg>`;
-const ROUTE_ICON = { recettes: "book", sante: "health", enfants: "kid", accueil: "home", agenda: "cal", taches: "check", courses: "cart", plus: "dots", mots: "note", moments: "heart", maison: "house", coffre: "folder", raccourcis: "phone", listes: "list", notifications: "bell", activite: "pulse", recherche: "search", sauvegarde: "save", reglages: "gear", agendas: "cal", planning: "clock" };
+const ROUTE_ICON = { jour: "sun", recettes: "book", sante: "health", enfants: "kid", accueil: "home", agenda: "cal", taches: "check", courses: "cart", plus: "dots", mots: "note", moments: "heart", maison: "house", coffre: "folder", raccourcis: "phone", listes: "list", notifications: "bell", activite: "pulse", recherche: "search", sauvegarde: "save", reglages: "gear", agendas: "cal", planning: "clock" };
 // v3.4 : photo choisie → petite image carrée (160 px, JPEG ≈ 10 Ko), recadrée au centre
 function pickPhoto() {
   return new Promise((resolve) => {
@@ -726,31 +727,32 @@ const initial = (p) => esc((p?.display_name || "?").trim().charAt(0).toUpperCase
 const avatar = (p, size = 32) => p?.photo ? `<img class="avatar photo" src="${esc(p.photo)}" alt="${esc(p.display_name || "")}" style="width:${size}px;height:${size}px">` : `<span class="avatar" style="width:${size}px;height:${size}px;font-size:${Math.round(size * 0.42)}px;background:${esc(p?.color || "#8e8e93")}">${initial(p)}</span>`;
 
 const ROUTES = {
-  accueil: { icon: "🏠", label: "Aujourd'hui", view: viewHome },
+  accueil: { icon: "🏠", label: "Accueil", view: viewSpring },
+  jour: { icon: "☀️", label: "Ma journée", view: viewHome, hidden: true, parent: "accueil" },
   agenda: { icon: "📅", label: "Agenda", view: viewAgenda },
   courses: { icon: "🛒", label: "Courses", view: viewShopping },
   taches: { icon: "✅", label: "Tâches", view: viewTasks },
   mots: { icon: "💌", label: "Messages", view: viewNotes },
   plus: { icon: "☰", label: "Plus", view: viewPlus },
-  moments: { icon: "💞", label: "Moments", view: viewMoments, hidden: true, parent: "plus" },
-  maison: { icon: "🏠", label: "Maison", view: viewHouse, hidden: true, parent: "plus" },
-  coffre: { icon: "🗂️", label: "Coffre", view: viewVault, hidden: true, parent: "plus" },
-  raccourcis: { icon: "📲", label: "Raccourcis", view: viewShortcuts, hidden: true, parent: "plus" },
-  listes: { icon: "📋", label: "Listes", view: viewChecklists, hidden: true, parent: "plus" },
-  notifications: { icon: "🔔", label: "Notifications", view: viewNotifications, hidden: true, parent: "plus" },
-  activite: { icon: "📰", label: "Activité", view: viewActivity, hidden: true, parent: "plus" },
+  moments: { icon: "💞", label: "Moments", view: viewMoments, hidden: true, parent: "accueil" },
+  maison: { icon: "🏠", label: "Maison", view: viewHouse, hidden: true, parent: "accueil" },
+  coffre: { icon: "🗂️", label: "Coffre", view: viewVault, hidden: true, parent: "accueil" },
+  raccourcis: { icon: "📲", label: "Raccourcis", view: viewShortcuts, hidden: true, parent: "accueil" },
+  listes: { icon: "📋", label: "Listes", view: viewChecklists, hidden: true, parent: "accueil" },
+  notifications: { icon: "🔔", label: "Notifications", view: viewNotifications, hidden: true, parent: "accueil" },
+  activite: { icon: "📰", label: "Activité", view: viewActivity, hidden: true, parent: "accueil" },
   recherche: { icon: "🔎", label: "Recherche", view: viewSearch, hidden: true, parent: "accueil" },
-  sauvegarde: { icon: "💾", label: "Sauvegarde", view: viewBackup, hidden: true, parent: "plus" },
-  reglages: { icon: "⚙️", label: "Réglages", view: viewSettings, hidden: true, parent: "plus" },
-  agendas: { icon: "📅", label: "Agendas", view: viewCalendars, hidden: true, parent: "plus" },
+  sauvegarde: { icon: "💾", label: "Sauvegarde", view: viewBackup, hidden: true, parent: "accueil" },
+  reglages: { icon: "⚙️", label: "Réglages", view: viewSettings, hidden: true, parent: "accueil" },
+  agendas: { icon: "📅", label: "Agendas", view: viewCalendars, hidden: true, parent: "accueil" },
   planning: { icon: "🕒", label: "Planning", view: viewPlanning, hidden: true, parent: "agenda" },
-  enfants: { icon: "👶", label: "Enfants", view: viewKids, hidden: true, parent: "plus" },
-  sante: { icon: "🩺", label: "Santé", view: viewHealth, hidden: true, parent: "plus" },
-  recettes: { icon: "📖", label: "Recettes", view: viewRecipes, hidden: true, parent: "plus" },
+  enfants: { icon: "👶", label: "Enfants", view: viewKids, hidden: true, parent: "accueil" },
+  sante: { icon: "🩺", label: "Santé", view: viewHealth, hidden: true, parent: "accueil" },
+  recettes: { icon: "📖", label: "Recettes", view: viewRecipes, hidden: true, parent: "accueil" },
 };
 const route = () => (ROUTES[location.hash.slice(1)] ? location.hash.slice(1) : "accueil");
 // Pages affichées en plus dans la barre latérale sur ordinateur
-const SIDE_EXTRA = ["planning", "enfants", "sante", "recettes", "moments", "maison", "listes", "coffre", "notifications", "reglages"];
+const SIDE_EXTRA = ["jour", "planning", "enfants", "sante", "recettes", "moments", "maison", "listes", "coffre", "notifications", "reglages"];
 
 // v3 : retire l'emoji placé au début des titres (h1, h2, h3, intertitres)
 const EMOJI_LEAD = /^(?:\s|\p{Extended_Pictographic}|\u{FE0F}|\u{200D}|[\u{1F1E6}-\u{1F1FF}])+/u;
@@ -763,13 +765,16 @@ function render() {
   const keepScroll = render.last === r;
   if (r !== "mots" && S.revealedNotes?.size) S.revealedNotes.clear();
   render.last = r;
+  document.body.classList.toggle("on-spring", r === "accueil");
   let { html, fab, mount } = ROUTES[r].view();
   html = sober(html);
+  // v4.0 : chaque page porte l'icône colorée de son « appli »
+  if (r !== "accueil" && APP_COLORS[r] && ROUTE_ICON[r]) html = html.replace("<h1>", `<h1 class="with-ic"><span class="h-ic" style="background:${APP_COLORS[r]}">${icon(ROUTE_ICON[r], 20, 2.2)}</span>`);
   $("#app").innerHTML = `
     ${api.demo ? `<div class="demo-banner">Mode démo — vous êtes <b>${esc(S.me.display_name)}</b> · <a href="#reglages" style="color:inherit">changer</a></div>` : ""}
     <main class="screen">${html}</main>
     ${fab ? `<button class="fab" id="fab" aria-label="Ajouter">+</button>` : ""}
-    <nav class="bottom"><div class="side-brand"><span class="avatars">${avatar(S.me, 26)}${S.partner ? avatar(S.partner, 26) : ""}</span><b>NousDeux</b></div>${Object.entries(ROUTES).filter(([, v]) => !v.hidden).map(([k, v]) => `<a href="#${k}" class="${k === r || (ROUTES[r].parent === k && !SIDE_EXTRA.includes(r)) ? "on" : ""}"><span>${icon(ROUTE_ICON[k], 24)}</span>${v.label}${k === "mots" && unreadNotes() ? `<i class="badge">${unreadNotes()}</i>` : k === "plus" && backupLate() ? `<i class="badge">!</i>` : ""}</a>`).join("")}
+    <nav class="bottom"><div class="side-brand"><span class="avatars">${avatar(S.me, 26)}${S.partner ? avatar(S.partner, 26) : ""}</span><b>NousDeux</b></div>${Object.entries(ROUTES).filter(([, v]) => !v.hidden).map(([k, v]) => `<a href="#${k}" data-k="${k}" class="${k === r || (ROUTES[r].parent === k && !SIDE_EXTRA.includes(r)) ? "on" : ""}"><span style="--app:${APP_COLORS[k] || (k === "accueil" ? "#5B4FE0" : "#8E8E93")}">${icon(ROUTE_ICON[k], 24)}</span>${v.label}${k === "mots" && unreadNotes() ? `<i class="badge">${unreadNotes()}</i>` : k === "plus" && backupLate() ? `<i class="badge">!</i>` : ""}</a>`).join("")}
       <div class="side-sep">Raccourcis</div>${SIDE_EXTRA.map((k) => `<a href="#${k}" class="side-only ${k === r ? "on" : ""}"><span>${icon(ROUTE_ICON[k], 20)}</span>${ROUTES[k].label}${k === "mots" && unreadNotes() ? `<i class="badge">${unreadNotes()}</i>` : ""}</a>`).join("")}
       <div class="side-me">${esc(S.me.display_name)}${S.partner ? ` &amp; ${esc(S.partner.display_name)}` : ""}</div></nav>`;
   if (fab) $("#fab").onclick = fab;
@@ -1433,7 +1438,7 @@ const VAULT_CAT = { wifi: ["📶", "Wifi"], contact: ["📞", "Contacts"], contr
 const NOTE_COLORS = ["#ffe58f", "#ffc9de", "#b7eb8f", "#bae0ff", "#d3adf7"];
 const fmtDM = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long" });
 const fmtDMY = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long", year: "numeric" });
-const back = (title, sub = "") => `<div class="top"><div class="back-title"><a class="icon-btn" href="#plus" aria-label="Retour">‹</a><div><h1>${title}</h1>${sub ? `<div class="sub">${sub}</div>` : ""}</div></div></div>`;
+const back = (title, sub = "") => `<div class="top"><div class="back-title"><a class="icon-btn" href="#accueil" aria-label="Retour">‹</a><div><h1>${title}</h1>${sub ? `<div class="sub">${sub}</div>` : ""}</div></div></div>`;
 S.momentsTab = "envies"; S.wishKind = "all"; S.vaultCat = "all";
 
 const unreadNotes = () => (S.love_notes || []).filter((n) => n.from_id !== S.me?.id && !n.read_at).length;
@@ -2265,6 +2270,128 @@ function recipeSheet(r) {
       await safe(() => api.remove("recipes", r.id), "Recette supprimée");
       (r.photos || []).forEach((p) => api.removePhoto(p).catch(() => {}));
     });
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Version 4.0 : l'accueil devient un écran d'applis                    */
+/* ------------------------------------------------------------------ */
+const WALLS = {
+  aurore: "linear-gradient(160deg,#7C3AED 0%,#2563EB 55%,#06B6D4 100%)",
+  coucher: "linear-gradient(160deg,#F97316 0%,#EC4899 55%,#8B5CF6 100%)",
+  foret: "linear-gradient(160deg,#065F46 0%,#0D9488 50%,#84CC16 100%)",
+  ocean: "linear-gradient(160deg,#0F172A 0%,#1E3A8A 50%,#0EA5E9 100%)",
+  sable: "linear-gradient(160deg,#B45309 0%,#D97706 45%,#FCD34D 100%)",
+  nuit: "linear-gradient(160deg,#020617 0%,#1E1B4B 55%,#312E81 100%)",
+};
+const WALL_KEY = "nousdeux-fond";
+const wall = () => { const w = store.get(WALL_KEY, "aurore"); return w.startsWith("data:") ? `center / cover no-repeat url("${w}")` : WALLS[w] || WALLS.aurore; };
+// [route ou action, nom, icône, couleur]
+const APP_COLORS = { jour: "#FF9500", agenda: "#FF3B30", courses: "#34C759", taches: "#0A84FF", mots: "#30B0C7", planning: "#AF52DE", enfants: "#F59F00", sante: "#FF2D55", recettes: "#FF9500", moments: "#5856D6", maison: "#2E9E62", listes: "#34C759", coffre: "#8E8E93", recherche: "#636366", reglages: "#8E8E93", notifications: "#FF3B30", agendas: "#1E7BE6", raccourcis: "#0A84FF", sauvegarde: "#5856D6", activite: "#FF9500" };
+const FOLDERS = {
+  famille: ["Famille", ["enfants", "sante", "recettes", "moments"]],
+  reglages_f: ["Réglages", ["reglages", "notifications", "agendas", "raccourcis", "sauvegarde", "activite"]],
+};
+function appBadge(k) {
+  if (k === "courses") return S.shopping_items.filter((i) => !i.checked).length;
+  if (k === "taches") return S.tasks.filter((t) => !t.done && t.assignee_id === S.me.id).length;
+  if (k === "mots") return unreadNotes();
+  if (k === "sante") return (S.health_items || []).filter((x) => !x.done_date && x.due_date && daysTo(x.due_date) <= 7).length;
+  if (k === "sauvegarde") return backupLate() ? "!" : 0;
+  if (FOLDERS[k]) { const n = FOLDERS[k][1].reduce((s, x) => s + (Number(appBadge(x)) || 0), 0); return n || (FOLDERS[k][1].some((x) => appBadge(x) === "!") ? "!" : 0); }
+  return 0;
+}
+const appIcon = (k) => ({ jour: "sun", rentre: "car", ajouter: "plus" }[k] || ROUTE_ICON[k] || "dots");
+function appTile(k, label, color, extra = "") {
+  const b = appBadge(k);
+  const inner = FOLDERS[k]
+    ? `<span class="app-ic folder">${FOLDERS[k][1].slice(0, 4).map((x) => `<i style="background:${APP_COLORS[x] || "#8E8E93"}">${icon(appIcon(x), 11, 2.4)}</i>`).join("")}</span>`
+    : `<span class="app-ic" style="background:${color}">${icon(appIcon(k), 28, 2)}</span>`;
+  return `<button class="app" data-app="${k}" ${extra}>${inner}${b ? `<b class="app-badge">${b}</b>` : ""}<span class="app-l">${esc(label)}</span></button>`;
+}
+function viewSpring() {
+  const now = new Date();
+  const nextEv = allEvents().filter((e) => new Date(e.start_at) >= (e.all_day ? startOfDay(now) : now)).sort((a, b) => a.start_at.localeCompare(b.start_at))[0];
+  const todayEv = allEvents().filter((e) => sameDay(e.start_at, now) && (e.all_day || new Date(e.start_at) >= now)).sort((a, b) => a.start_at.localeCompare(b.start_at));
+  const other = S.partner;
+  const otherSt = other && (S.schedule_blocks || []).length ? nowStatus(other.id) : "";
+  const k0 = kids()[0];
+  const care = k0 ? ["depose", "recupere"].map((kd) => careFor(k0, now, kd)).filter(Boolean) : [];
+  const unread = (S.love_notes || []).filter((n) => n.from_id !== S.me.id && !n.read_at).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+  const apps = [
+    ["jour", "Ma journée"], ["agenda", "Agenda"], ["courses", "Courses"], ["taches", "Tâches"],
+    ["mots", "Messages"], ["planning", "Planning"], ["famille", "Famille"], ["rentre", "Je rentre"],
+    ["maison", "Maison"], ["listes", "Listes"], ["coffre", "Coffre"], ["recherche", "Recherche"],
+    ["ajouter", "Ajouter"], ["reglages_f", "Réglages"],
+  ];
+  const col = (k) => ({ rentre: "#0EA5E9", ajouter: "#1C1C1E" }[k] || APP_COLORS[k] || "#8E8E93");
+  const html = `<div class="spring">
+    <div class="widgets">
+      <a class="wdg big" href="#jour"><span class="clock" id="sp-clock">${pad(now.getHours())}:${pad(now.getMinutes())}</span><span class="wtxt"><span>${esc(fmtDay.format(now).replace(/^./, (c) => c.toUpperCase()))}</span>${other ? `<b>${esc(other.display_name)} · ${esc(otherSt || "pas de planning")}</b>` : `<b>Bonjour ${esc(S.me.display_name)}</b>`}</span></a>
+      <a class="wdg" href="#agenda"><small>${nextEv ? esc(shortDay(new Date(nextEv.start_at))) : "Agenda"}</small><b>${nextEv ? esc(nextEv.title) : "Rien de prévu"}</b>${nextEv && !nextEv.all_day ? `<small>${hm(new Date(nextEv.start_at))}${todayEv.length > 1 ? ` · +${todayEv.length - 1} aujourd'hui` : ""}</small>` : ""}</a>
+      ${k0 ? `<a class="wdg" href="#enfants"><small>${esc(k0.name)}</small>${care.length ? care.map((c) => `<b>${c.kind === "depose" ? "Dépose" : "Récupère"} ${minLabel(c.time_min)}</b><small>${c.who === S.me.id ? "toi" : esc(personName(c.who))}</small>`).join("") : `<b>Rien de prévu</b><small>aujourd'hui</small>`}</a>`
+        : `<a class="wdg" href="#courses"><small>Courses</small><b>${appBadge("courses")} article${appBadge("courses") > 1 ? "s" : ""}</b><small>à acheter</small></a>`}
+      ${unread ? `<a class="wdg wide" href="#mots"><small>Message de ${esc(personName(unread.from_id))}</small><b>${unread.hidden ? "🔒 Un mot secret" : esc(unread.body || "📷 Une photo")}</b></a>` : ""}
+    </div>
+    <div class="apps">${apps.map(([k, l]) => appTile(k, l, col(k))).join("")}</div>
+    <button class="wall-btn" id="wall">Changer le fond d'écran</button>
+  </div>`;
+  return {
+    html,
+    mount(root) {
+      document.body.classList.add("on-spring");
+      $(".screen", root).style.background = wall();
+      $$("[data-app]", root).forEach((b) => (b.onclick = () => openApp(b.dataset.app)));
+      $("#wall", root).onclick = wallSheet;
+      clearInterval(render.clock);
+      render.clock = setInterval(() => { const c = $("#sp-clock"); if (!c) return clearInterval(render.clock); const d = new Date(); c.textContent = `${pad(d.getHours())}:${pad(d.getMinutes())}`; }, 15000);
+    },
+  };
+}
+function openApp(k) {
+  if (FOLDERS[k]) return folderSheet(k);
+  if (k === "rentre") return homeSheetEta();
+  if (k === "ajouter") return addSheet();
+  location.hash = k;
+}
+function folderSheet(k) {
+  const [name, list] = FOLDERS[k];
+  const ov = document.createElement("div"); ov.className = "folder-ov";
+  ov.innerHTML = `<div class="folder-box" role="dialog" aria-label="${esc(name)}"><b class="folder-t">${esc(name)}</b><div class="apps in">${list.map((x) => appTile(x, ROUTES[x].label, APP_COLORS[x] || "#8E8E93")).join("")}</div></div>`;
+  ov.style.background = "rgba(0,0,0,.35)";
+  document.body.appendChild(ov);
+  ov.onclick = (e) => { if (e.target === ov) ov.remove(); };
+  $$("[data-app]", ov).forEach((b) => (b.onclick = () => { ov.remove(); openApp(b.dataset.app); }));
+}
+function addSheet() {
+  const opts = [["ev", "cal", "Événement", "#FF3B30"], ["task", "check", "Tâche", "#0A84FF"], ["shop", "cart", "Course", "#34C759"], ["mot", "note", "Message", "#30B0C7"], ["sante", "health", "Rappel santé", "#FF2D55"], ["recette", "book", "Recette", "#FF9500"]];
+  openSheet(`<h3>Ajouter</h3><div class="apps in sheet-apps">${opts.map(([k, i, l, c]) => `<button class="app" data-add="${k}"><span class="app-ic" style="background:${c}">${icon(i, 28, 2)}</span><span class="app-l dark">${l}</span></button>`).join("")}</div>`, (r) => {
+    $$("[data-add]", r).forEach((b) => (b.onclick = () => {
+      const k = b.dataset.add; closeSheet();
+      setTimeout(() => {
+        if (k === "ev") eventSheet(null);
+        else if (k === "task") taskSheet(null);
+        else if (k === "shop") { location.hash = "courses"; setTimeout(() => $("#add-item")?.focus(), 80); }
+        else if (k === "mot") { location.hash = "mots"; setTimeout(() => $("#note")?.focus(), 100); }
+        else if (k === "sante") { location.hash = "sante"; setTimeout(() => $("#h-add")?.click(), 150); }
+        else if (k === "recette") { location.hash = "recettes"; setTimeout(() => $("#rc-new")?.click(), 150); }
+      }, 220);
+    }));
+  });
+}
+function wallSheet() {
+  const cur = store.get(WALL_KEY, "aurore");
+  openSheet(`<h3>Fond d'écran</h3>
+    <div class="walls">${Object.entries(WALLS).map(([k, g]) => `<button data-w="${k}" class="${cur === k ? "on" : ""}" style="background:${g}" aria-label="${k}"></button>`).join("")}
+    <button data-w="photo" class="photo ${cur.startsWith("data:") ? "on" : ""}">${icon("image", 26, 2)}<small>Ma photo</small></button></div>
+    <p class="hint">Le fond d'écran reste sur cet appareil : chacun choisit le sien.</p>`, (r) => {
+    $$("[data-w]", r).forEach((b) => (b.onclick = async () => {
+      if (b.dataset.w === "photo") {
+        const p = await pickImage(1400); if (!p) return;
+        try { store.set(WALL_KEY, p.preview.replace("image/jpeg;base64", "image/jpeg;base64")); } catch { return toast("Photo trop lourde pour être gardée"); }
+      } else store.set(WALL_KEY, b.dataset.w);
+      closeSheet(); render();
+    }));
   });
 }
 
@@ -3632,7 +3759,7 @@ function viewCalendars() {
       <p class="hint">🔐 Prends bien l'adresse <b>secrète</b> (pas l'« adresse publique »). Ne la donne à personne d'autre : elle permet de lire ton agenda.</p>`;
 
   const html = `
-    <div class="top"><div class="back-title"><a class="icon-btn" href="#plus" aria-label="Retour">‹</a><h1>Connecter mes agendas</h1></div></div>
+    <div class="top"><div class="back-title"><a class="icon-btn" href="#accueil" aria-label="Retour">‹</a><h1>Connecter mes agendas</h1></div></div>
     <div class="card intro">
       <p>Imagine <b>deux tuyaux</b> entre NousDeux et l'agenda de ton téléphone :</p>
       <div class="pipes"><div><b>①</b> NousDeux <span>→</span> ton agenda</div><div><b>②</b> Ton agenda <span>→</span> NousDeux</div></div>
@@ -4071,7 +4198,7 @@ function viewSettings() {
   const topic = me.ntfy_topic || "";
   const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
   const html = `
-    <div class="top"><div class="back-title"><a class="icon-btn" href="#plus" aria-label="Retour">‹</a><h1>Réglages</h1></div></div>
+    <div class="top"><div class="back-title"><a class="icon-btn" href="#accueil" aria-label="Retour">‹</a><h1>Réglages</h1></div></div>
     ${api.demo ? `<div class="card"><h2>🧪 Mode démo</h2>
       <div class="hint">Les données sont stockées uniquement sur cet appareil. Change de personne pour voir l'appli « côté » de l'autre.</div>
       <button class="btn" id="switch">Devenir ${esc(S.partner?.display_name || "l'autre")}</button>
@@ -4276,7 +4403,7 @@ window.NousDeux = { S, get api() { return api; } }; // pratique pour déboguer
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "3.7.0";
+const APP_VERSION = "4.0.0";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;
