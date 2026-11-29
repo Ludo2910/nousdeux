@@ -4471,6 +4471,7 @@ const NOTIF_OTHER = [
   ["relances", "👋", "m'envoie un petit rappel sur une tâche"],
   ["rapides", "🚗", "m'envoie un message rapide (« Je rentre »…)"],
   ["planning", "🕒", "ajoute un créneau à son planning"],
+  ["ajouts", "✨", "ajoute autre chose : recette, santé, document, liste, date importante, papier du coffre, contact, tâche perso…"],
 ];
 const NOTIF_MINE = [
   ["sante", "💉", "Rappels santé (vaccins, rendez-vous, traitements)"],
@@ -4499,6 +4500,7 @@ function viewNotifications() {
     ${previewCard()}
     <div class="group-title">Quand ${esc(other)}…</div>
     <div class="card">
+      <label class="switch nrow all-adds"><span><b>🔔 Tout ce que ${esc(other)} ajoute</b><br><small class="hint">Une notification à chaque ajout, quelle que soit la rubrique. ${S.partner ? `${esc(other)} a le même réglage de son côté.` : ""}</small></span><input type="checkbox" id="all-adds" ${NOTIF_OTHER.every(([k]) => prefOn(k)) ? "checked" : ""}></label>
       ${NOTIF_OTHER.map(([k, i, l]) => sw(k, prefOn(k), `${i} …${esc(l)}`)).join("")}
       <p class="hint">Tu n'es jamais prévenu de ce que <b>tu</b> fais toi-même : seulement de ce que fait ${esc(other)}.</p>
     </div>
@@ -4541,6 +4543,7 @@ function viewNotifications() {
         await safe(() => api.updateProfile({ morning_digest: on })); S.me = { ...S.me, morning_digest: on };
         await savePrefs(patch, on ? "🔔 Toutes les notifications sont activées" : "🔕 Toutes les notifications sont coupées");
       };
+      $("#all-adds", root).onchange = (e) => savePrefs(Object.fromEntries(NOTIF_OTHER.map(([k]) => [k, e.target.checked])), e.target.checked ? `🔔 Tu seras prévenu de tout ce que ${other} ajoute` : `Plus de notification pour ce que ${other} ajoute`);
       $("#all-on", root).onclick = () => setAll(true);
       $("#all-off", root).onclick = () => { if (confirm("Couper toutes les notifications ?")) setAll(false); };
       $("#copy", root)?.addEventListener("click", () => navigator.clipboard?.writeText(me.ntfy_topic || "").then(() => toast("Copié ✅"), () => toast("Sélectionne le texte pour le copier")));
@@ -4842,7 +4845,7 @@ window.NousDeux = { S, get api() { return api; } }; // pratique pour déboguer
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "4.5.0";
+const APP_VERSION = "4.6.0";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;
