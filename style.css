@@ -927,3 +927,13 @@ nav.bottom > a.dock-only { display: none; }
   nav.bottom > a.dock-off { display: none !important; }
   nav.bottom > a.dock-only { display: flex; }
 }
+/* v4.1.1 — dock modifiable */
+@media (max-width: 899px) {
+  nav.bottom.editing > a { animation: jiggle .28s infinite alternate ease-in-out; touch-action: none; }
+  nav.bottom.editing > a:nth-child(2n) { animation-delay: -.14s; }
+  nav.bottom.editing > a.lift { animation: none; transform: scale(1.15); z-index: 3; }
+  nav.bottom.editing > a.on::after { display: none; }
+  nav.bottom .dock-rm { top: -8px; left: -6px; margin: 0; }
+  nav.bottom.drop { box-shadow: 0 0 0 3px #fff, 0 10px 30px rgba(0,0,0,.25); }
+}
+nav.bottom i.dock-rm { font-style: normal; position: absolute; width: 24px; height: 24px; }

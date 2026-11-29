@@ -2332,6 +2332,14 @@ function bindSpringEdit(root) {
     const cancel = (e) => { if (t && (!e || e.type !== "pointermove" || Math.hypot(e.clientX - sx, e.clientY - sy) > 8)) { clearTimeout(t); t = null; } };
     grid.addEventListener("pointermove", cancel); grid.addEventListener("pointerup", () => cancel()); grid.addEventListener("pointercancel", () => cancel());
     grid.addEventListener("contextmenu", (e) => e.preventDefault());
+    const nav = $("nav.bottom", root);
+    if (nav && innerWidth < 900) {
+      let t2 = null;
+      nav.addEventListener("pointerdown", (e) => { if (!e.target.closest("a[data-k]")) return; t2 = setTimeout(() => { bindSpringEdit.dockLong = true; navigator.vibrate?.(15); S.springEdit = true; render(); }, 480); });
+      ["pointerup", "pointercancel", "pointerleave"].forEach((ev) => nav.addEventListener(ev, () => { clearTimeout(t2); t2 = null; }));
+      nav.addEventListener("click", (e) => { if (bindSpringEdit.dockLong) { e.preventDefault(); bindSpringEdit.dockLong = false; } }, true);
+      nav.addEventListener("contextmenu", (e) => e.preventDefault());
+    }
     return;
   }
   const L = appLayout();
@@ -2342,6 +2350,7 @@ function bindSpringEdit(root) {
     rm.addEventListener("click", (e) => { e.stopPropagation(); L.hidden.push(b.dataset.key); L.order = L.order.filter((k) => k !== b.dataset.key); saveLayout(L); render(); });
   });
   let drag = null;
+  const navEl = $("nav.bottom", root);
   grid.addEventListener("pointerdown", (e) => {
     const b = e.target.closest(".app[data-key]"); if (!b || e.target.closest(".app-rm")) return;
     e.preventDefault(); b.setPointerCapture(e.pointerId);
@@ -2350,7 +2359,7 @@ function bindSpringEdit(root) {
     Object.assign(drag.ghost.style, { position: "fixed", left: r.left + "px", top: r.top + "px", width: r.width + "px", zIndex: 999, pointerEvents: "none", transform: "scale(1.12)" });
     drag.ghost.classList.add("ghost"); document.body.appendChild(drag.ghost); b.classList.add("placeholder");
   });
-  grid.addEventListener("pointermove", (e) => {
+  const onMove = (e) => {
     if (!drag) return;
     drag.ghost.style.left = e.clientX - drag.dx + "px"; drag.ghost.style.top = e.clientY - drag.dy + "px";
     const over = document.elementFromPoint(e.clientX, e.clientY)?.closest(".app[data-key]");
@@ -2358,9 +2367,28 @@ function bindSpringEdit(root) {
       const items = $$(".app[data-key]", grid);
       grid.insertBefore(drag.b, items.indexOf(over) > items.indexOf(drag.b) ? over.nextSibling : over);
     }
-  });
-  const end = () => { if (!drag) return; drag.ghost.remove(); drag.b.classList.remove("placeholder"); drag = null; persist(); };
-  grid.addEventListener("pointerup", end); grid.addEventListener("pointercancel", end);
+    navEl?.classList.toggle("drop", overDock(e.clientX, e.clientY));
+  };
+  const overDock = (x, y) => { const r = navEl?.getBoundingClientRect(); return r && innerWidth < 900 && x >= r.left && x <= r.right && y >= r.top - 10 && y <= r.bottom; };
+  const end = (e) => {
+    if (!drag) return;
+    const k = drag.b.dataset.key, onDock = e && overDock(e.clientX, e.clientY);
+    drag.ghost.remove(); drag.b.classList.remove("placeholder"); drag = null; navEl?.classList.remove("drop"); persist();
+    if (onDock) {
+      const dock = store.get(DOCK_KEY, null) || DOCK_DEFAULT.slice();
+      if (!ROUTES[k]) return toast("Cette icône ne peut pas aller dans le dock");
+      if (dock.includes(k)) return toast("Elle est déjà dans le dock");
+      if (dock.length >= 5) return toast("Le dock est plein (5 icônes) : retire d'abord une icône avec « − »");
+      const items = $$("a[data-k]", navEl).filter((a) => getComputedStyle(a).display !== "none").sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);
+      let at = items.findIndex((a) => e.clientX < a.getBoundingClientRect().left + a.offsetWidth / 2); if (at < 0) at = dock.length;
+      dock.splice(at, 0, k); store.set(DOCK_KEY, dock); render();
+    }
+  };
+  // suivi au niveau du document : la capture du doigt se perd quand l'icône change de place
+  document.addEventListener("pointermove", onMove); document.addEventListener("pointerup", end); document.addEventListener("pointercancel", () => end());
+  const off = () => { document.removeEventListener("pointermove", onMove); document.removeEventListener("pointerup", end); };
+  window.addEventListener("hashchange", off, { once: true }); bindSpringEdit.off?.(); bindSpringEdit.off = off;
+  bindDockEdit(navEl);
   $("#ed-done", root).onclick = () => { S.springEdit = false; render(); };
   $("#ed-reset", root).onclick = () => { if (!confirm("Remettre les icônes et le dock comme au départ ?")) return; store.set(APPS_KEY, null); store.set(DOCK_KEY, null); render(); };
   $("#ed-add", root).onclick = () => {
@@ -2370,6 +2398,31 @@ function bindSpringEdit(root) {
     });
   };
   $("#ed-dock", root).onclick = dockSheet;
+}
+// Dock en mode modifier : glisser pour réordonner, « − » pour retirer
+function bindDockEdit(nav) {
+  if (!nav || innerWidth >= 900) return;
+  nav.classList.add("editing");
+  const dock = store.get(DOCK_KEY, null) || DOCK_DEFAULT.slice();
+  const save = () => { store.set(DOCK_KEY, dock); $$("a[data-k]", nav).forEach((a) => { const i = dock.indexOf(a.dataset.k); if (i >= 0) a.style.setProperty("--o", i); }); };
+  const items = () => $$("a[data-k]", nav).filter((a) => dock.includes(a.dataset.k));
+  items().forEach((a) => {
+    a.addEventListener("click", (e) => e.preventDefault());
+    if (a.dataset.k === "accueil") return;
+    const rm = document.createElement("i"); rm.className = "app-rm dock-rm"; rm.textContent = "−"; a.appendChild(rm);
+    rm.addEventListener("pointerdown", (e) => e.stopPropagation());
+    rm.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); dock.splice(dock.indexOf(a.dataset.k), 1); store.set(DOCK_KEY, dock); render(); });
+  });
+  let d = null;
+  nav.addEventListener("pointerdown", (e) => { const a = e.target.closest("a[data-k]"); if (!a || e.target.closest(".dock-rm") || !dock.includes(a.dataset.k)) return; e.preventDefault(); a.setPointerCapture(e.pointerId); d = a; a.classList.add("lift"); });
+  nav.addEventListener("pointermove", (e) => {
+    if (!d) return;
+    const sorted = items().sort((x, y) => x.getBoundingClientRect().left - y.getBoundingClientRect().left);
+    const target = sorted.find((a) => a !== d && Math.abs(e.clientX - (a.getBoundingClientRect().left + a.offsetWidth / 2)) < a.offsetWidth / 2);
+    if (target) { const from = dock.indexOf(d.dataset.k), to = dock.indexOf(target.dataset.k); dock.splice(from, 1); dock.splice(to, 0, d.dataset.k); save(); }
+  });
+  const up = () => { if (d) { d.classList.remove("lift"); d = null; save(); } };
+  nav.addEventListener("pointerup", up); nav.addEventListener("pointercancel", up);
 }
 function dockSheet() {
   let dock = store.get(DOCK_KEY, null) || DOCK_DEFAULT.slice();
@@ -2406,7 +2459,7 @@ function viewSpring() {
     </div>
     ${S.springEdit ? `<div class="edit-bar"><button id="ed-add">+ Icône</button><button id="ed-dock">Dock</button><button id="ed-reset">Par défaut</button><button id="ed-done" class="on">Terminé</button></div>` : ""}
     <div class="apps ${S.springEdit ? "editing" : ""}" id="apps">${apps.map(([k, l]) => appTile(k, l, col(k), S.springEdit ? `data-key="${k}"` : "")).join("")}</div>
-    ${S.springEdit ? `<p class="edit-hint">Fais glisser une icône pour la déplacer · touche « − » pour la retirer de l'écran</p>` : `<div class="spring-foot"><button class="wall-btn" id="wall">Fond d'écran</button><button class="wall-btn" id="edit">Modifier l'écran</button></div>`}
+    ${S.springEdit ? `<p class="edit-hint">Fais glisser une icône pour la déplacer, ou jusque dans le dock · « − » pour la retirer</p>` : `<div class="spring-foot"><button class="wall-btn" id="wall">Fond d'écran</button><button class="wall-btn" id="edit">Modifier l'écran</button></div>`}
   </div>`;
   return {
     html,
@@ -4477,7 +4530,7 @@ window.NousDeux = { S, get api() { return api; } }; // pratique pour déboguer
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "4.1.0";
+const APP_VERSION = "4.1.1";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;
