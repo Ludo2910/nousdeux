@@ -3575,7 +3575,7 @@ function mergeIntervals(list) {
   for (const [s0, e0] of list.sort((a, b) => a[0] - b[0])) { const l = out[out.length - 1]; if (l && s0 <= l[1]) l[1] = Math.max(l[1], e0); else out.push([s0, e0]); }
   return out;
 }
-const awayIntervals = (pid, date) => mergeIntervals(dayBlocks(pid, date).filter((b) => b.away).map((b) => [b.start_min, b.end_min]));
+const awayIntervals = (pid, date) => mergeIntervals(dayBlocks(pid, date).filter((b) => b.away && !b.cancelled).map((b) => [b.start_min, b.end_min]));
 function daySummary(pid, date) {
   const aw = awayIntervals(pid, date);
   if (!aw.length) return { home: true, text: dayBlocks(pid, date).length ? "🏠 À la maison toute la journée" : "🏠 Rien de prévu : à la maison" };
@@ -3635,7 +3635,7 @@ function viewPlanning() {
       <div class="pw-row pw-head"><span></span>${people.map((p) => `<b><span class="dot" style="background:${esc(p.color)}"></span> ${esc(p.id === S.me.id ? "Moi" : p.display_name)}</b>`).join("")}</div>
       ${week.map((d) => `<button class="pw-row ${sameDay(d, new Date()) ? "today" : ""}" data-pday="${ymd(d)}"><span class="pw-day">${esc(new Intl.DateTimeFormat("fr-FR", { weekday: "short", day: "numeric" }).format(d))}</span>
         ${people.map((p) => { const sm = daySummary(p.id, d); const extras = dayBlocks(p.id, d).filter((b) => !["travail", "trajet"].includes(b.kind)).slice(0, 3);
-          return `<span class="pw-cell">${sm.home ? "🏠" : `${minLabel(sm.part)} → ${minLabel(sm.rentre)}`}${extras.length ? `<small>${extras.map((b) => `${(PLAN_KINDS[b.kind] || PLAN_KINDS.autre)[0]} ${minLabel(b.start_min)}`).join(" · ")}</small>` : ""}</span>`; }).join("")}
+          return `<span class="pw-cell">${dayBlocks(p.id, d).some((b) => b.exception_of) ? '<i class="exc-ic">⚡</i>' : ""}${sm.home ? "🏠" : `${minLabel(sm.part)} → ${minLabel(sm.rentre)}`}${extras.length ? `<small>${extras.map((b) => `${(PLAN_KINDS[b.kind] || PLAN_KINDS.autre)[0]} ${minLabel(b.start_min)}`).join(" · ")}</small>` : ""}</span>`; }).join("")}
       </button>`).join("")}</div>
       <p class="hint">« 8h00 → 17h30 » : heure de départ et de retour à la maison. 🏠 = à la maison toute la journée. Touche un jour pour voir le détail.</p>`;
     return { html, fab: () => blockSheet(null, { date: day }), mount: (root) => bindPlanCommon(root) };
@@ -3661,11 +3661,12 @@ function viewPlanning() {
         const st = Math.max(b.start_min, h0 * 60), en = Math.min(b.end_min, h1 * 60); if (en <= st) return "";
         const i = pos.get(b.id), top = Math.max((st - h0 * 60) * PX, laneBottom[i] || 0);
         const hh = Math.max(17, (en - h0 * 60) * PX - top); laneBottom[i] = top + hh;
-        return `<div class="pblock ${b.away ? "" : "home"} ${hh < 30 ? "thin" : ""}" data-blk="${b.id}" style="top:${top}px;height:${hh - 2}px;left:${(i / n) * 100}%;width:calc(${100 / n}% - 3px);--c:${color}">
-          <b><time>${minLabel(b.start_min)}</time> ${esc(b.label)}${hh < 30 ? ` <small>→ ${minLabel(b.end_min)}</small>` : ""}</b>${hh >= 30 ? `<small>→ ${minLabel(b.end_min)}${b.weekdays ? " · chaque semaine" : ""}</small>` : ""}</div>`; }).join("")}
+        return `<div class="pblock ${b.away ? "" : "home"} ${hh < 30 ? "thin" : ""} ${b.exception_of ? "exc" : ""} ${b.cancelled ? "cancel" : ""}" data-blk="${b.id}" title="${b.exception_of ? "Changement exceptionnel" : ""}" style="top:${top}px;height:${hh - 2}px;left:${(i / n) * 100}%;width:calc(${100 / n}% - 3px);--c:${color}">
+          <b>${b.exception_of ? '<i class="exc-ic">⚡</i>' : ""}${b.cancelled ? "Annulé · " : `<time>${minLabel(b.start_min)}</time> `}${esc(b.label)}${hh < 30 && !b.cancelled ? ` <small>→ ${minLabel(b.end_min)}</small>` : ""}</b>${hh >= 30 && !b.cancelled ? `<small>→ ${minLabel(b.end_min)}${b.weekdays ? " · chaque semaine" : b.exception_of ? " · exceptionnel" : ""}</small>` : ""}${hh >= 44 && b.note ? `<small>${esc(b.note)}</small>` : ""}</div>`; }).join("")}
     </div>`;
   };
   const html = head + `
+    <button class="btn exc-btn" id="p-exc">⚡ Changement exceptionnel</button>
     <div class="pdays">${week.map((d) => `<button data-pday="${ymd(d)}" class="${sameDay(d, day) ? "on" : ""} ${sameDay(d, new Date()) ? "today" : ""}"><small>${JOURS_COURTS[d.getDay()]}</small>${d.getDate()}</button>`).join("")}</div>
     <div class="pgrid-head"><button class="pzoom" id="p-zoom" aria-pressed="${S.planZoom}" title="${S.planZoom ? "Voir toute la journée" : "Agrandir"}">${S.planZoom ? "−" : "+"}</button>${people.map((p) => `<b style="color:${esc(p.color)}">${esc(p.id === S.me.id ? "Moi" : p.display_name)}</b>`).join("")}</div>
     <div class="pgrid" style="height:${H}px">
@@ -3693,11 +3694,12 @@ function viewPlanning() {
     mount(root) {
       bindPlanCommon(root);
       $("#p-zoom", root).onclick = () => { S.planZoom = !S.planZoom; render.planScrolled = false; render(); };
+      $("#p-exc", root).onclick = () => excSheet(day);
       $("#p-night", root).onchange = (e) => { store.set("nousdeux-plan-plage", e.target.checked ? "tout" : "jour"); render(); };
       $$(".pcol", root).forEach((c) => (c.onclick = (e) => {
         const blk = e.target.closest("[data-blk]");
         if (c.dataset.col !== S.me.id) { if (blk) toast(`C'est le planning de ${S.partner?.display_name || "l'autre"} : il se modifie depuis son téléphone.`); return; }
-        if (blk) return blockSheet(S.schedule_blocks.find((b) => b.id === blk.dataset.blk), { date: day });
+        if (blk) { const bb = S.schedule_blocks.find((b) => b.id === blk.dataset.blk); return bb?.exception_of ? excSheet(day, bb) : blockSheet(bb, { date: day }); }
         const y = e.clientY - c.getBoundingClientRect().top;
         const start = Math.min(1425, h0 * 60 + Math.floor(y / PX / 15) * 15);
         blockSheet(null, { date: day, start });
@@ -3792,6 +3794,73 @@ function blockSheet(b, ctx = {}) {
     };
     $("#del-one", root)?.addEventListener("click", async () => { closeSheet(); await safe(() => api.update("schedule_blocks", b.id, { skip_dates: [...(b.skip_dates || []), ymd(date)] }), "Retiré pour ce jour"); });
     $("#del", root)?.addEventListener("click", async () => { if (confirm("Supprimer ce créneau ?")) { closeSheet(); await safe(() => api.remove("schedule_blocks", b.id), "Supprimé"); } });
+  });
+}
+
+/* v4.3 : changement exceptionnel (« mardi je finis à 15h au lieu de 17h30 ») */
+function excSheet(date, ex = null) {
+  let day = ex ? dateFromYMD(ex.on_date) : date;
+  const opts = (sel, from, to) => { let h = ""; for (let m = from; m <= to; m += 15) h += `<option value="${m}" ${m === sel ? "selected" : ""}>${m === 1440 ? "24:00 (minuit)" : minTime(m)}</option>`; return h; };
+  const habit = (d) => (S.schedule_blocks || []).filter((b) => b.profile_id === S.me.id && b.weekdays && !b.exception_of && b.weekdays.map(Number).includes(d.getDay())).sort((a, b) => a.start_min - b.start_min);
+  const paint = (r) => {
+    const list = ex ? [S.schedule_blocks.find((b) => b.id === ex.exception_of)].filter(Boolean) : habit(day);
+    // par défaut : le créneau principal du jour (le plus long, hors trajets)
+    const main = [...list].sort((a, b) => (a.kind === "trajet") - (b.kind === "trajet") || (b.end_min - b.start_min) - (a.end_min - a.start_min))[0];
+    const orig = list.find((b) => b.id === r.dataset.pick) || main;
+    if (orig) r.dataset.pick = orig.id;
+    const cur = ex || orig;
+    $("#ex-body", r).innerHTML = !orig ? `<div class="card"><div class="empty">Aucun créneau habituel le ${esc(fmtDay.format(day))}.<br>Pour un événement qui n'a lieu qu'une fois, ajoute plutôt un créneau ponctuel.</div></div><button class="btn" type="button" id="ex-new">＋ Créneau ponctuel ce jour-là</button>` : `
+      ${list.length > 1 && !ex ? `<label class="f">Quel créneau change ?</label><div class="chips">${list.map((b) => `<button type="button" data-pk="${b.id}" class="${b.id === orig.id ? "on" : ""}">${esc(b.label)} ${minLabel(b.start_min)}–${minLabel(b.end_min)}</button>`).join("")}</div>` : `<p class="hint" style="margin:0">D'habitude : <b>${esc(orig.label)} ${minLabel(orig.start_min)} → ${minLabel(orig.end_min)}</b></p>`}
+      <div class="seg" data-seg="exk" style="margin-top:10px"><button type="button" data-v="heures" class="${ex?.cancelled ? "" : "on"}">Autres horaires</button><button type="button" data-v="annule" class="${ex?.cancelled ? "on" : ""}">Pas ce jour-là</button></div>
+      <div id="ex-hours" ${ex?.cancelled ? 'style="display:none"' : ""}>
+        <div class="chips" style="margin-top:10px">${[-120, -60, -30, 30, 60].filter((d) => orig.end_min + d > orig.start_min && orig.end_min + d <= 1440).map((d) => `<button type="button" data-end="${orig.end_min + d}">Fin ${minLabel(orig.end_min + d)}</button>`).join("")}</div>
+        <div class="two"><div><label class="f">De</label><select id="ex-st">${opts(cur.start_min, 0, 1425)}</select></div><div><label class="f">À</label><select id="ex-en">${opts(cur.end_min, 15, 1440)}</select></div></div>
+      </div>
+      <label class="f">Pourquoi ? (facultatif)</label><input id="ex-note" maxlength="60" value="${esc(ex?.note || "")}" placeholder="Réunion annulée, conseil de classe, RTT…">
+      <p class="hint">${S.partner ? `${esc(S.partner.display_name)} est prévenu(e) tout de suite. ` : ""}Ça ne change que ce jour-là : la semaine suivante, tout redevient comme d'habitude.</p>
+      <button class="btn" type="button" id="ex-save">${ex ? "Enregistrer" : "Valider le changement"}</button>
+      ${ex ? `<button class="btn ghost" type="button" id="ex-undo">Annuler ce changement (revenir à l'habituel)</button>` : ""}`;
+    bindSegs(r);
+    $$("[data-pk]", r).forEach((b) => (b.onclick = () => { r.dataset.pick = b.dataset.pk; paint(r); }));
+    $('.seg[data-seg="exk"]', r)?.addEventListener("change", () => ($("#ex-hours", r).style.display = segVal(r, "exk") === "annule" ? "none" : ""));
+    $$("[data-end]", r).forEach((b) => (b.onclick = () => { $("#ex-en", r).value = String(Math.max(15, Math.min(1440, +b.dataset.end))); $$("[data-end]", r).forEach((x) => x.classList.toggle("on", x === b)); }));
+    $("#ex-new", r)?.addEventListener("click", () => { closeSheet(); setTimeout(() => blockSheet(null, { date: day }), 220); });
+    $("#ex-save", r)?.addEventListener("click", async () => {
+      const cancelled = segVal(r, "exk") === "annule";
+      const st = cancelled ? orig.start_min : +$("#ex-st", r).value, en = cancelled ? orig.end_min : +$("#ex-en", r).value;
+      if (en <= st) return toast("⚠️ L'heure de fin doit être après l'heure de début");
+      if (!cancelled && st === orig.start_min && en === orig.end_min) return toast("Ce sont les horaires habituels : change une heure, ou choisis « Pas ce jour-là »");
+      const note = $("#ex-note", r).value.trim() || null, d = ymd(day);
+      closeSheet();
+      if (ex) await api.remove("schedule_blocks", ex.id);
+      if (!(orig.skip_dates || []).includes(d)) await api.update("schedule_blocks", orig.id, { skip_dates: [...(orig.skip_dates || []), d] });
+      // les trajets collés au créneau suivent le changement (retour plus tôt, départ plus tard…)
+      if (!ex) for (const t of habit(day).filter((b) => b.id !== orig.id && b.kind === "trajet" && (b.start_min === orig.end_min || b.end_min === orig.start_min))) {
+        const shift = t.start_min === orig.end_min ? en - orig.end_min : st - orig.start_min;
+        if (!cancelled && !shift) continue;
+        await api.update("schedule_blocks", t.id, { skip_dates: [...(t.skip_dates || []), d] });
+        await api.insert("schedule_blocks", { household_id: S.household.id, profile_id: S.me.id, kind: t.kind, label: t.label, away: cancelled ? false : t.away,
+          start_min: Math.max(0, t.start_min + (cancelled ? 0 : shift)), end_min: Math.min(1440, t.end_min + (cancelled ? 0 : shift)), weekdays: null, on_date: d, skip_dates: [], exception_of: t.id, cancelled, note: null });
+      }
+      await safe(() => api.insert("schedule_blocks", { household_id: S.household.id, profile_id: S.me.id, kind: orig.kind, label: orig.label, away: cancelled ? false : orig.away,
+        start_min: st, end_min: en, weekdays: null, on_date: d, skip_dates: [], exception_of: orig.id, cancelled, note }), S.partner ? `⚡ Changement enregistré · ${S.partner.display_name} est prévenu(e)` : "⚡ Changement enregistré");
+    });
+    $("#ex-undo", r)?.addEventListener("click", async () => {
+      const d = ymd(day); closeSheet();
+      const linked = (S.schedule_blocks || []).filter((b) => b.on_date === d && b.exception_of && b.kind === "trajet" && b.profile_id === S.me.id);
+      for (const x of [ex, ...linked]) {
+        await api.remove("schedule_blocks", x.id);
+        const o = S.schedule_blocks.find((b) => b.id === x.exception_of);
+        if (o) await api.update("schedule_blocks", o.id, { skip_dates: (o.skip_dates || []).filter((y) => y !== d) });
+      }
+      toast("Retour à l'habituel");
+    });
+  };
+  openSheet(`<h3>⚡ Changement exceptionnel</h3>
+    <label class="f">Quel jour ?</label><input type="date" id="ex-day" value="${ymd(day)}" ${ex ? "disabled" : ""}>
+    <div id="ex-body"></div>`, (r) => {
+    $("#ex-day", r).onchange = (e) => { if (!e.target.value) return; day = dateFromYMD(e.target.value); delete r.dataset.pick; paint(r); };
+    paint(r);
   });
 }
 
@@ -4583,7 +4652,7 @@ window.NousDeux = { S, get api() { return api; } }; // pratique pour déboguer
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "4.2.0";
+const APP_VERSION = "4.3.0";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;

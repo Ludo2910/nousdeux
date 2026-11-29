@@ -945,3 +945,10 @@ nav.bottom i.dock-rm { font-style: normal; position: absolute; width: 24px; heig
 .kc-l input { width: 20px; height: 20px; accent-color: var(--accent); margin: 0; flex: none; }
 .kc-row select { width: auto; margin: 0; padding: 6px 8px; }
 .kc-row select:disabled { opacity: .4; }
+/* v4.3 — changements exceptionnels */
+.exc-btn { margin: 0 0 10px; background: color-mix(in srgb, #F59E0B 16%, var(--card)); color: #B45309; }
+@media (prefers-color-scheme: dark) { .exc-btn { color: #FBBF24; } }
+.pblock.exc { background-image: repeating-linear-gradient(135deg, transparent 0 7px, rgba(255,255,255,.22) 7px 12px); outline: 2px dashed #F59E0B; outline-offset: -2px; }
+.pblock.cancel { opacity: .75; background-color: transparent !important; background-image: repeating-linear-gradient(135deg, color-mix(in srgb, var(--c) 18%, transparent) 0 6px, transparent 6px 12px); color: var(--text) !important; }
+.pblock.cancel b { text-decoration: line-through; }
+.exc-ic { font-style: normal; margin-right: 2px; }
