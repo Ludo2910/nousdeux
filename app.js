@@ -1562,8 +1562,10 @@ function viewKids() {
   const bd = kidBirthdayIn(k.birth_date);
   const sz = k.sizes || {};
   const JOURS = [1, 2, 3, 4, 5, 6, 0];
-  const recur = (dow, kind) => (S.child_care || []).find((c) => c.child_id === k.id && c.kind === kind && !c.on_date && (c.weekdays || []).map(Number).includes(dow));
-  const wk = (c) => c ? `<b>${minLabel(c.time_min)}</b> ${avatar(S.members.find((m) => m.id === c.who), 18)}` : `<span class="muted">—</span>`;
+  const recur = (dow, kind) => (S.child_care || []).find((c) => c.child_id === k.id && c.kind === kind && !c.on_date && (c.every_weeks || 1) <= 1 && (c.weekdays || []).map(Number).includes(dow));
+  const alt = (dow, kind) => (S.child_care || []).filter((c) => c.child_id === k.id && c.kind === kind && !c.on_date && (c.every_weeks || 1) > 1 && (c.weekdays || []).map(Number).includes(dow));
+  const wk1 = (c) => c ? `<span class="wl"><b>${minLabel(c.time_min)}</b>${avatar(S.members.find((m) => m.id === c.who), 18)}</span>` : `<span class="muted">—</span>`;
+  const wk = (c, dow, kind) => `<span class="wcell">${wk1(c)}${dow != null ? alt(dow, kind).map((x) => `<small class="walt" title="${esc(rythme(x.every_weeks))}">${x.every_weeks === 2 ? "1/2" : "1/" + x.every_weeks}${weekOk(x.every_weeks, x.anchor_date, new Date()) ? " · cette sem." : ""} ${minLabel(x.time_min)} ${avatar(S.members.find((m) => m.id === x.who), 14)}</small>`).join("") : ""}</span>`;
   const summary = [["repas", "Dernier repas"], ["couche", "Dernière couche"]].map(([kd, l]) => { const x = lastOf(kd); return x && Date.now() - new Date(x.at) < 24 * 3600000 ? `${l} ${ago(x.at)}` : ""; }).filter(Boolean).join(" · ");
 
   const html = `
@@ -1591,7 +1593,7 @@ function viewKids() {
     <div class="sect"><h2>Garde de la semaine</h2><button class="link" id="week-edit">Modifier</button></div>
     <div class="card week">
       <div class="wrow head"><span></span><span>🎒 Dépose</span><span>🚗 Récupère</span></div>
-      ${JOURS.map((d) => { const a = recur(d, "depose"), b = recur(d, "recupere"); if ((d === 6 || d === 0) && !a && !b) return ""; return `<button class="wrow" data-wd="${d}"><span>${["Dim.", "Lun.", "Mar.", "Mer.", "Jeu.", "Ven.", "Sam."][d]}</span><span>${wk(a)}</span><span>${wk(b)}</span></button>`; }).join("")}
+      ${JOURS.map((d) => { const a = recur(d, "depose"), b = recur(d, "recupere"); if ((d === 6 || d === 0) && !a && !b && !alt(d, "depose").length && !alt(d, "recupere").length) return ""; return `<button class="wrow" data-wd="${d}"><span>${["Dim.", "Lun.", "Mar.", "Mer.", "Jeu.", "Ven.", "Sam."][d]}</span>${wk(a, d, "depose")}${wk(b, d, "recupere")}</button>`; }).join("")}
     </div>
     <p class="hint">Chaque matin, celui qui dépose ou récupère reçoit un rappel. Un changement ponctuel prévient tout de suite l'autre.</p>
 
@@ -1744,20 +1746,26 @@ function careSheet(k, kind, day, meFirst = false) {
 }
 
 /* Garde habituelle : un jour de la semaine */
-function weekSheet(k, dow) {
+function weekSheet(k, dow, every = 1) {
   const JN = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
-  const rec = (kind) => (S.child_care || []).find((c) => c.child_id === k.id && c.kind === kind && !c.on_date && (c.weekdays || []).map(Number).includes(dow));
+  // v4.4 : « chaque semaine » = la garde habituelle ; « une semaine sur deux »… = les semaines qui changent
+  const rec = (kind) => (S.child_care || []).find((c) => c.child_id === k.id && c.kind === kind && !c.on_date && (c.weekdays || []).map(Number).includes(dow) && ((c.every_weeks || 1) > 1) === (every > 1));
+  const anchor0 = (() => { const x = (S.child_care || []).find((c) => c.child_id === k.id && !c.on_date && (c.every_weeks || 1) > 1 && (c.weekdays || []).map(Number).includes(dow)); return x?.anchor_date || ymd(mondayOf(new Date())); })();
   const a = rec("depose"), b = rec("recupere");
   const part = (kind, c, lbl) => `<div class="group-title">${lbl}</div>
     <label class="switch nrow"><span>Quelqu'un ${kind === "depose" ? "le dépose" : "le récupère"} ce jour-là</span><input type="checkbox" id="on-${kind}" ${c || !(a || b) ? "checked" : ""}></label>
     <div class="wpart" id="p-${kind}">${whoSeg("w-" + kind, c?.who || S.me.id)}<input id="t-${kind}" type="time" step="300" value="${timeInput(c?.time_min ?? (kind === "depose" ? 510 : 1020))}"></div>`;
   openSheet(`<h3>Garde du ${JN[dow]}</h3>
     <div class="seg" data-seg="wd">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<button type="button" data-v="${d}" class="${d === dow ? "on" : ""}">${["Di", "Lu", "Ma", "Me", "Je", "Ve", "Sa"][d]}</button>`).join("")}</div>
+    <div class="two" style="margin-top:10px"><div><label class="f">Rythme</label><select id="w-every">${[[1, "Chaque semaine"], [2, "Une semaine sur deux"], [3, "Toutes les 3 semaines"], [4, "Toutes les 4 semaines"]].map(([v, l]) => `<option value="${v}" ${v === every ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+      ${every > 1 ? `<div><label class="f">À partir de la semaine du</label><input type="date" id="w-anchor" value="${esc(anchor0)}"></div>` : ""}</div>
+    ${every > 1 ? `<p class="hint" style="margin:4px 0 0">Ces semaines-là, ça remplace la garde habituelle. Les autres semaines, rien ne change. Idéal pour une garde alternée.</p>` : ""}
     ${part("depose", a, "🎒 Dépose")}${part("recupere", b, "🚗 Récupère")}
     <label class="switch nrow"><span>Appliquer à tous les jours de semaine (lun.–ven.)</span><input type="checkbox" id="w-all"></label>
     <button class="btn" id="w-save">Enregistrer</button>`, (r) => {
     bindSegs(r);
-    $(`.seg[data-seg="wd"]`, r).addEventListener("change", () => { closeSheet(); setTimeout(() => weekSheet(k, +segVal(r, "wd")), 220); });
+    $(`.seg[data-seg="wd"]`, r).addEventListener("change", () => { closeSheet(); setTimeout(() => weekSheet(k, +segVal(r, "wd"), every), 220); });
+    $("#w-every", r).onchange = (e) => { closeSheet(); setTimeout(() => weekSheet(k, dow, +e.target.value), 220); };
     const sync = () => ["depose", "recupere"].forEach((kd) => ($(`#p-${kd}`, r).style.display = $(`#on-${kd}`, r).checked ? "" : "none"));
     $$("[type=checkbox][id^=on-]", r).forEach((c) => (c.onchange = sync)); sync();
     $("#w-save", r).onclick = async () => {
@@ -1766,13 +1774,14 @@ function weekSheet(k, dow) {
       for (const kind of ["depose", "recupere"]) {
         const on = $(`#on-${kind}`, r).checked, who = segVal(r, "w-" + kind), time_min = readTime($(`#t-${kind}`, r).value);
         for (const d of days) {
-          // une ligne par jour et par sens : on retire ce jour des lignes existantes, puis on recrée
-          for (const c of (S.child_care || []).filter((c) => c.child_id === k.id && c.kind === kind && !c.on_date && (c.weekdays || []).map(Number).includes(d))) {
+          // une ligne par jour, par sens et par rythme : on retire ce jour des lignes du même rythme, puis on recrée
+          for (const c of (S.child_care || []).filter((c) => c.child_id === k.id && c.kind === kind && !c.on_date && (c.weekdays || []).map(Number).includes(d) && ((c.every_weeks || 1) > 1) === (every > 1))) {
             const rest = c.weekdays.map(Number).filter((x) => x !== d);
             if (rest.length) await api.update("child_care", c.id, { weekdays: rest }); else await api.remove("child_care", c.id);
           }
         }
-        if (on && time_min != null) await safe(() => api.insert("child_care", { household_id: S.household.id, child_id: k.id, kind, who, time_min, on_date: null, weekdays: days, place: null }));
+        const rythm = every > 1 ? { every_weeks: every, anchor_date: ymd(mondayOf($("#w-anchor", r)?.value ? dateFromYMD($("#w-anchor", r).value) : new Date())) } : {};
+        if (on && time_min != null) await safe(() => api.insert("child_care", { household_id: S.household.id, child_id: k.id, kind, who, time_min, on_date: null, weekdays: days, place: null, ...rythm }));
       }
       toast("Garde enregistrée");
     };
@@ -4671,7 +4680,7 @@ window.NousDeux = { S, get api() { return api; } }; // pratique pour déboguer
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "4.4.0";
+const APP_VERSION = "4.4.1";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;
