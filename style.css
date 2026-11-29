@@ -952,3 +952,10 @@ nav.bottom i.dock-rm { font-style: normal; position: absolute; width: 24px; heig
 .pblock.cancel { opacity: .75; background-color: transparent !important; background-image: repeating-linear-gradient(135deg, color-mix(in srgb, var(--c) 18%, transparent) 0 6px, transparent 6px 12px); color: var(--text) !important; }
 .pblock.cancel b { text-decoration: line-through; }
 .exc-ic { font-style: normal; margin-right: 2px; }
+/* v4.3.1 — le planning prend la couleur de chaque personne ; le type se lit à l'icône et à la nuance */
+.pblock .kic { margin-right: 3px; font-size: 10px; }
+.pblock.k-trajet { background: color-mix(in srgb, var(--c) 55%, #fff); color: #1C1C1E; }
+.pblock.k-trajet small { color: #3A3A3C; }
+.pblock.k-sport, .pblock.k-sortie, .pblock.k-rdv, .pblock.k-courses, .pblock.k-autre, .pblock.k-activite { background: color-mix(in srgb, var(--c) 78%, #000); }
+.plegend.kinds { margin-top: -6px; color: var(--muted); }
+.plegend b { font-weight: 700; }
