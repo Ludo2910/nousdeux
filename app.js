@@ -3856,10 +3856,13 @@ function blockSheet(b, ctx = {}) {
   openSheet(`<h3>${isNew ? "Nouveau créneau" : "Modifier le créneau"}</h3>
     <form id="f">
       <label class="f">Quoi ?</label>
-      <div class="kinds">${Object.entries(PLAN_KINDS).map(([k, [ic, l, , c]]) => `<button type="button" data-k="${k}" class="${k === kind ? "on" : ""}" style="--c:${c}">${ic}<small>${l.split(" (")[0]}</small></button>`).join("")}</div>
+      <div class="kinds">${Object.entries(PLAN_KINDS).map(([k, [ic, l, , c]]) => `<button type="button" data-k="${k}" class="${k === kind ? "on" : ""}" style="--c:${c}">${ic}<small>${l.split(" (")[0]}</small></button>`).join("")}${isNew && kids().length ? `<button type="button" data-k="__kids" class="k-kids" style="--c:#ff6b9a">👶<small>Enfants seulement</small></button>` : ""}</div>
+      <p class="hint kids-only-hint" hidden>Juste déposer ou récupérer, sans créneau de travail ou autre autour.</p>
+      <div class="blk-fields">
       <label class="f">Nom affiché</label><input name="label" required maxlength="40" value="${esc(b?.label || PLAN_KINDS[kind][1].split(" (")[0])}">
       <div class="two"><div><label class="f">De</label><select name="start">${opts(start, 0, 1425)}</select></div><div><label class="f">À</label><select name="end">${opts(end, 15, 1440)}</select></div></div>
       <div class="switch"><span>🚪 Absent·e de la maison<br><small class="hint">Compte pour les heures de départ et de retour</small></span><input type="checkbox" name="away" ${(b ? b.away : PLAN_KINDS[kind][2]) ? "checked" : ""}></div>
+      </div>
       <label class="f">Quand ?</label>
       ${segHTML("rep", [["jour", `Seulement le ${new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "short" }).format(b?.on_date ? dateFromYMD(b.on_date) : date)}`], ["semaine", "🔁 Chaque semaine"]], rep)}
       <div id="wdbox" ${rep === "semaine" ? "" : 'style="display:none"'}>
@@ -3892,6 +3895,11 @@ function blockSheet(b, ctx = {}) {
     f.label.oninput = () => (labelTouched = true);
     $$("[data-k]", root).forEach((x) => (x.onclick = () => {
       k = x.dataset.k; $$("[data-k]", root).forEach((y) => y.classList.toggle("on", y === x));
+      // « Enfants seulement » : pas de créneau, juste dépose / récupère
+      const ko = k === "__kids";
+      $(".blk-fields", root).hidden = ko; $(".kids-only-hint", root).hidden = !ko;
+      f.label.required = !ko;
+      if (ko) return;
       if (!labelTouched) f.label.value = PLAN_KINDS[k][1].split(" (")[0];
       f.away.checked = PLAN_KINDS[k][2];
     }));
@@ -3932,8 +3940,8 @@ function blockSheet(b, ctx = {}) {
     $$("[data-kt]", root).forEach((x) => x.addEventListener("change", () => ((blockCare.touched ||= {})[x.dataset.kt] = true)));
     f.onsubmit = async (e) => {
       e.preventDefault();
-      const st = +f.start.value, en = +f.end.value;
-      if (en <= st) return toast("⚠️ L'heure de fin doit être après l'heure de début");
+      const st = +f.start.value, en = +f.end.value, kidsOnly = k === "__kids";
+      if (!kidsOnly && en <= st) return toast("⚠️ L'heure de fin doit être après l'heure de début");
       const weekly = segVal(root, "rep") === "semaine";
       const days = $$("[data-wd].on", root).map((x) => +x.dataset.wd);
       if (weekly && !days.length) return toast("⚠️ Choisis au moins un jour");
@@ -3948,9 +3956,11 @@ function blockSheet(b, ctx = {}) {
           anchor: rr > 1 ? ymd(mondayOf(av ? dateFromYMD(av) : date)) : null }; });
       const nod = care.find((c) => c.on && c.every && !c.days.length);
       if (nod) return toast("⚠️ Choisis au moins un jour pour les enfants");
+      if (kidsOnly && !care.some((c) => c.on)) return toast("⚠️ Coche « Je dépose » ou « Je récupère »");
       closeSheet();
       blockCare.touched = {};
-      if (isNew) await safe(() => api.insert("schedule_blocks", { household_id: S.household.id, profile_id: S.me.id, skip_dates: [], ...row }), "🕒 Créneau ajouté");
+      if (kidsOnly) ;
+      else if (isNew) await safe(() => api.insert("schedule_blocks", { household_id: S.household.id, profile_id: S.me.id, skip_dates: [], ...row }), "🕒 Créneau ajouté");
       else await safe(() => api.update("schedule_blocks", b.id, row), "Enregistré");
       // dépose / récupère les enfants : enregistré dans la garde (et l'autre est prévenu)
       for (const c of care) {
@@ -4845,7 +4855,7 @@ window.NousDeux = { S, get api() { return api; } }; // pratique pour déboguer
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "4.6.0";
+const APP_VERSION = "4.6.1";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;

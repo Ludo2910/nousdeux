@@ -1001,3 +1001,7 @@ nav.bottom i.dock-rm { font-style: normal; position: absolute; width: 24px; heig
 
 /* v4.6 : interrupteur « tout ce que l'autre ajoute » */
 .all-adds { background: color-mix(in srgb, var(--accent) 10%, transparent); border-radius: 12px; padding-left: 10px !important; padding-right: 10px !important; margin-bottom: 4px; }
+
+/* v4.6.1 : « Enfants seulement » dans la fiche créneau */
+.blk-fields[hidden], .kids-only-hint[hidden] { display: none; }
+.kinds .k-kids small { line-height: 1.1; }

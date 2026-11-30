@@ -1,5 +1,5 @@
 // NousDeux — service worker : l'appli s'ouvre même sans réseau
-const VERSION = "nousdeux-v4.6.0";
+const VERSION = "nousdeux-v4.6.1";
 const SHELL = ["./", "index.html", "style.css", "app.js", "config.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/badge-96.png", "icons/favicon-64.png", "icons/apple-touch-icon.png"];
 
 self.addEventListener("install", (e) => {
