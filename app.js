@@ -9,7 +9,7 @@ const CFG = window.NOUSDEUX_CONFIG || {};
 const DEMO = !(CFG.supabaseUrl && CFG.supabaseKey);
 const BOTH_COLOR = "#9b6bff";
 const COLORS = ["#4f7cff", "#ff5f8f", "#2fb67c", "#ff9f1c", "#9b6bff", "#00b5d8", "#e5484d", "#6b7086"];
-const TABLES = ["events", "tasks", "shopping_lists", "shopping_items", "external_events", "vault_items", "wishes", "special_dates", "love_notes", "checklists", "checklist_items", "activity", "schedule_blocks", "shopping_favorites", "children", "child_care", "child_log", "child_contacts", "health_items", "health_docs", "recipes"];
+const TABLES = ["events", "tasks", "shopping_lists", "shopping_items", "external_events", "vault_items", "wishes", "special_dates", "love_notes", "checklists", "checklist_items", "activity", "schedule_blocks", "shopping_favorites", "children", "child_care", "child_log", "child_contacts", "health_items", "health_docs", "recipes", "event_colors"];
 const FN_NAME = "nousdeux-agenda";
 
 /* ------------------------------------------------------------------ */
@@ -340,7 +340,7 @@ function makeDemoBackend() {
     },
     async insert(t, row) {
       const r = { id: uid(), created_at: new Date().toISOString(), created_by: db.me, ...row };
-      db[t].push(r);
+      (db[t] ||= []).push(r);
       if (t === "shopping_items") log("🛒", `a ajouté « ${r.name} » aux courses`);
       if (t === "tasks") log("📝", `a créé la tâche « ${r.title} »${r.assignee_id == null ? " pour vous deux" : r.assignee_id !== db.me ? " pour " + name(r.assignee_id) : ""}`);
       if (t === "events") log("📅", `a ajouté « ${r.title} » à l'agenda`);
@@ -531,7 +531,7 @@ const personColor = (id) => (id == null ? BOTH_COLOR : S.members.find((m) => m.i
 const isMine = (id) => id == null || id === S.me?.id;
 
 async function loadAll() {
-  const [members, ...rows] = await Promise.all([api.members(), ...TABLES.map((t) => api.list(t).catch((e) => (["shopping_favorites", "children", "child_care", "child_log", "child_contacts", "health_items", "health_docs", "recipes"].includes(t) ? [] : Promise.reject(e))))]);
+  const [members, ...rows] = await Promise.all([api.members(), ...TABLES.map((t) => api.list(t).catch((e) => (["shopping_favorites", "children", "child_care", "child_log", "child_contacts", "health_items", "health_docs", "recipes", "event_colors"].includes(t) ? [] : Promise.reject(e))))]);
   S.members = members;
   S.me = members.find((m) => m.id === S.me.id) || S.me;
   S.partner = members.find((m) => m.id !== S.me.id) || null;
@@ -912,13 +912,13 @@ function eventRow(ev, showDate = false) {
   }
   if (ev.ext) {
     const from = ev.shared ? "Agenda commun" : `Agenda perso de ${esc(personName(ev.owner_id))}`;
-    return `<div class="row ev ext" data-ext="${ev.shared ? "commun" : esc(personName(ev.owner_id))}">
-    <div class="bar" style="background:${esc(personColor(ev.owner_id))}"></div>
+    return `<div class="row ev ext" data-extid="${esc(ev.id)}">
+    <div class="bar" style="background:${esc(evColor(ev))}"></div>
     <div class="main"><div class="title">${esc(ev.title)}</div><div class="meta">${from}${ev.location ? " · " + esc(ev.location) : ""}</div></div>${right}
   </div>`;
   }
   return `<div class="row ev" data-ev="${ev.id}">
-    <div class="bar" style="background:${esc(personColor(ev.owner_id))}"></div>
+    <div class="bar" style="background:${esc(evColor(ev))}"></div>
     <div class="main"><div class="title">${esc(ev.title)}</div>
       <div class="meta">${esc(personName(ev.owner_id))}${ev.location ? " · " + esc(ev.location) : ""}${ev.remind_minutes != null ? " · rappel" : ""}</div></div>${right}
   </div>`;
@@ -943,7 +943,7 @@ function taskRow(t) {
 }
 function bindRows(root) {
   $$("[data-ev]", root).forEach((el) => (el.onclick = () => eventSheet(S.events.find((e) => e.id === el.dataset.ev))));
-  $$("[data-ext]", root).forEach((el) => (el.onclick = () => toast(el.dataset.ext === "commun" ? "💞 Cet événement vient de votre agenda commun (Google).\nPour le modifier, passe par Google Agenda." : `🔒 Cet événement vient de l'agenda perso de ${el.dataset.ext}.\nPour le modifier, passe par Google Agenda ou le Calendrier de l'iPhone.`, "", 3500)));
+  $$("[data-extid]", root).forEach((el) => (el.onclick = () => { const ev = allEvents().find((e) => e.ext && String(e.id) === el.dataset.extid); if (ev) extSheet(ev); }));
   $$("[data-edit]", root).forEach((el) => (el.onclick = () => taskSheet(S.tasks.find((t) => t.id === el.dataset.edit))));
   $$("[data-toggle]", root).forEach((el) => (el.onclick = () => toggleTask(S.tasks.find((t) => t.id === el.dataset.toggle))));
   $$("[data-nudge]", root).forEach((el) => (el.onclick = () => safe(() => api.rpc("nudge_task", { p_task: el.dataset.nudge }), api.demo ? null : "👋 Rappel envoyé !")));
@@ -1131,7 +1131,7 @@ function monthGrid(m, sel, today) {
   const rowH = Math.max(86, Math.min(desk ? 160 : 132, Math.floor((innerHeight - (desk ? 220 : 300)) / weeks)));
   const N = Math.max(2, Math.floor((rowH - 26) / 18)); // lignes d'événements visibles par case
   const items = [];
-  allEvents().forEach((e) => { const [a, b] = evSpan(e); if (b < start || a >= end) return; items.push({ a, b, t: e.title, c: personColor(e.owner_id), ad: !!e.all_day || b > a, k: e.start_at }); });
+  allEvents().forEach((e) => { const [a, b] = evSpan(e); if (b < start || a >= end) return; items.push({ a, b, t: e.title, c: evColor(e), ad: !!e.all_day || b > a, k: e.start_at }); });
   S.tasks.filter((t) => t.due_at && !t.done).forEach((t) => { const a = startOfDay(new Date(t.due_at)); if (a < start || a >= end) return; items.push({ a, b: a, t: t.title, c: personColor(t.assignee_id), task: true, k: t.due_at }); });
   const dn = (x, y) => Math.round((startOfDay(x) - startOfDay(y)) / 864e5);
   let rows = "";
@@ -1215,6 +1215,40 @@ function viewAgenda() {
   };
 }
 
+/* v4.9 : couleur des événements par nom (« Violon » → tous les « Violon ») */
+const EV_COLORS = [["#D50000", "Tomate"], ["#E67C73", "Flamant"], ["#F4511E", "Mandarine"], ["#F6BF26", "Banane"], ["#33B679", "Sauge"], ["#0B8043", "Basilic"], ["#039BE5", "Paon"], ["#3F51B5", "Myrtille"], ["#7986CB", "Lavande"], ["#8E24AA", "Raisin"], ["#795548", "Cacao"], ["#616161", "Graphite"]];
+const evKey = (t) => String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim().toLowerCase();
+const colorRule = (title) => { const k = evKey(title); return k ? (S.event_colors || []).find((r) => r.key === k) : null; };
+const evColor = (e) => colorRule(e.title)?.color || personColor(e.owner_id);
+const sameName = (title) => { const k = evKey(title); return allEvents().filter((e) => evKey(e.title) === k).length; };
+function paletteHTML(title, cur) {
+  return `<div class="ev-pal">${EV_COLORS.map(([c, n]) => `<button type="button" data-col="${c}" title="${n}" class="${cur === c ? "on" : ""}" style="--c:${c}"></button>`).join("")}<button type="button" data-col="" title="Couleur de la personne" class="none ${cur ? "" : "on"}">✕</button></div>`;
+}
+async function setColorRule(title, color) {
+  const k = evKey(title); if (!k) return toast("✏️ Écris d'abord le titre");
+  const ex = colorRule(title), n = sameName(title), lab = `« ${title.trim()} »`;
+  if (!color) { if (ex) await safe(() => api.remove("event_colors", ex.id), `Couleur retirée : ${lab} reprend la couleur de la personne`); return; }
+  if (ex) await safe(() => api.update("event_colors", ex.id, { color, label: title.trim() }), `🎨 ${n > 1 ? `Les ${n} ${lab}` : lab} changent de couleur`);
+  else await safe(() => api.insert("event_colors", { household_id: S.household.id, key: k, label: title.trim(), color }), `🎨 ${n > 1 ? `Les ${n} ${lab}` : `${lab} et les prochains du même nom`} en couleur`);
+}
+function bindPalette(root, getTitle) {
+  $$("[data-col]", root).forEach((b) => (b.onclick = async () => {
+    $$("[data-col]", b.parentElement).forEach((x) => x.classList.toggle("on", x === b));
+    await setColorRule(getTitle(), b.dataset.col);
+  }));
+}
+// Événement venu de Google / iCloud : on le montre, et on peut choisir sa couleur
+function extSheet(ev) {
+  const d = new Date(ev.start_at), n = sameName(ev.title);
+  openSheet(`<h3>${esc(ev.title)}</h3>
+    <p class="hint">${esc(fmtDay.format(d))}${ev.all_day ? "" : " · " + hm(d)}${ev.end_at && !ev.all_day ? " → " + hm(new Date(ev.end_at)) : ""}${ev.location ? `<br>📍 ${esc(ev.location)}` : ""}<br>${ev.shared ? "💞 Agenda commun (Google)" : `🔒 Agenda perso de ${esc(personName(ev.owner_id))}`}</p>
+    <label class="f">Couleur${n > 1 ? ` · s'applique aux ${n} « ${esc(ev.title)} »` : ""}</label>${paletteHTML(ev.title, colorRule(ev.title)?.color)}
+    <p class="hint">Les prochains « ${esc(ev.title)} » prendront aussi cette couleur, pour vous deux. Pour modifier l'événement lui-même, passe par ${ev.shared || ev.owner_id === S.me.id ? "Google Agenda" : "son agenda"}.</p>
+    <button class="btn ghost" type="button" id="close">Fermer</button>`, (root) => {
+    bindPalette(root, () => ev.title);
+    $("#close", root).onclick = closeSheet;
+  });
+}
 function eventSheet(ev, defaultDay, preset = {}) {
   const isNew = !ev;
   const d = ev ? new Date(ev.start_at) : preset.start ? new Date(preset.start) : (() => { const x = new Date(defaultDay || new Date()); const n = new Date(); x.setHours(n.getHours() + 1, 0, 0, 0); return x; })();
@@ -1227,6 +1261,7 @@ function eventSheet(ev, defaultDay, preset = {}) {
     <h3>${isNew ? "Nouvel événement" : "Modifier l'événement"}</h3>
     <form id="f">
       <label class="f">Titre</label><input name="title" required value="${esc(ev?.title || "")}" placeholder="Ex : Rendez-vous chez le notaire">
+      <label class="f">Couleur <small class="hint" style="font-weight:400">· pour tous les événements du même nom</small></label>${paletteHTML(ev?.title || "", colorRule(ev?.title)?.color)}
       <label class="f">Pour qui ?</label>${segHTML("who", whoOptions(), who)}
       <label class="f">Date</label><input type="date" name="date" required value="${ymd(d)}">
       <div class="switch"><span>Toute la journée</span><input type="checkbox" name="all_day" ${ev?.all_day ? "checked" : ""}></div>
@@ -1246,6 +1281,8 @@ function eventSheet(ev, defaultDay, preset = {}) {
     const f = $("#f", root);
     f.all_day.onchange = () => ($("#times", root).style.display = f.all_day.checked ? "none" : "");
     if (isNew) setTimeout(() => f.title.focus(), 150);
+    bindPalette(root, () => f.title.value);
+    f.title.addEventListener("change", () => { const c = colorRule(f.title.value)?.color || ""; $$("[data-col]", root).forEach((x) => x.classList.toggle("on", x.dataset.col === c)); });
     f.onsubmit = async (e) => {
       e.preventDefault();
       const allDay = f.all_day.checked;
@@ -5000,7 +5037,7 @@ window.NousDeux = { S, get api() { return api; } }; // pratique pour déboguer
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "4.8.0";
+const APP_VERSION = "4.9.0";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;

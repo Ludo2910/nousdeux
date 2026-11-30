@@ -1049,3 +1049,10 @@ main.screen.sw-in-r { animation: swInR .12s ease-out; }
 .mw-ev.cr { border-top-right-radius: 0; border-bottom-right-radius: 0; margin-right: -2px; }
 .mw-more { font-style: normal; pointer-events: none; font-size: 11px; font-weight: 700; color: var(--muted); line-height: 16px; padding-left: 4px; }
 @media (min-width: 900px) { .mw-ev { font-size: 12px; } .mw-n { font-size: 14px; } }
+
+/* v4.9 : palette de couleurs des événements */
+.ev-pal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; margin: 4px 0 6px; }
+.ev-pal button { aspect-ratio: 1; border-radius: 50%; border: 0; background: var(--c); cursor: pointer; padding: 0; box-shadow: 0 0 0 0 var(--accent); transition: box-shadow .15s, transform .15s; max-width: 40px; justify-self: center; width: 100%; }
+.ev-pal button.on { box-shadow: 0 0 0 3px var(--card), 0 0 0 5px var(--c); transform: scale(.92); }
+.ev-pal button.none { background: var(--bg); color: var(--muted); font-size: 14px; box-shadow: inset 0 0 0 1.5px var(--line); }
+.ev-pal button.none.on { box-shadow: inset 0 0 0 1.5px var(--line), 0 0 0 3px var(--card), 0 0 0 5px var(--muted); }
