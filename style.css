@@ -1017,3 +1017,9 @@ main.screen.sw-in-r { animation: swInR .12s ease-out; }
 #swipe-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); opacity: .45; transition: all .2s; }
 #swipe-dots i.on { width: 20px; border-radius: 4px; background: var(--app); opacity: 1; }
 @media (min-width: 900px) { #swipe-dots { display: none; } }
+
+/* v4.7.2 : balayage façon carrousel (la page voisine arrive collée à l'actuelle) */
+.sw-ghost { position: fixed; bottom: 0; z-index: 5; background: var(--bg); overflow: hidden; pointer-events: none; will-change: transform; }
+.sw-ghost main.screen { margin: 0 auto; }
+.sw-ghost.on-spring { background: #111; }
+.sw-ghost.on-spring .screen { min-height: 100dvh; box-sizing: border-box; padding-top: calc(env(safe-area-inset-top) + 18px); }

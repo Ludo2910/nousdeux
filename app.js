@@ -783,7 +783,6 @@ function render() {
   if (fab) $("#fab").onclick = fab;
   mount?.($("#app"));
   window.scrollTo(0, keepScroll ? y : 0);
-  if (S.swipeDir) { $("main.screen").classList.add(S.swipeDir > 0 ? "sw-in-l" : "sw-in-r"); S.swipeDir = 0; if (!pageTabs() || r === "planning" || r === "agenda") swipeDots(); }
 }
 
 /* ------------------------------------------------------------------ */
@@ -793,22 +792,30 @@ S.swipeDir = 0;
 const dockOrder = () => (store.get(DOCK_KEY, null) || DOCK_DEFAULT).filter((k) => ROUTES[k]);
 // Onglets de la page : « Calendrier | Planning », « Aujourd'hui | Demain »… (pas ceux d'un formulaire)
 const pageTabs = () => [...$$("main.screen .segbar, main.screen .seg")].find((t) => !t.closest("form, .sheet") && t.offsetParent);
+// Où mène un balayage : une page (on peut la dessiner à côté) ou un onglet sur place
 function swipeTarget(dir) {
   const tabs = pageTabs();
   if (tabs) {
     const items = $$("a, button", tabs), i = items.findIndex((x) => x.classList.contains("on"));
-    if (i >= 0 && items[i + dir]) return () => items[i + dir].click();
+    const n = i >= 0 ? items[i + dir] : null;
+    if (n) { const h = n.getAttribute("href"); return h && h.startsWith("#") && ROUTES[h.slice(1)] ? { route: h.slice(1) } : { click: n }; }
   }
   const d = dockOrder(), r = route();
   let i = d.indexOf(r);
   if (i < 0) { // page hors du dock (Planning, Santé…) : on se repère sur sa page « parent »
     const pi = d.indexOf(ROUTES[r]?.parent);
     if (pi < 0) return null;
-    if (dir < 0) return () => (location.hash = d[pi]);
+    if (dir < 0) return { route: d[pi] };
     i = pi;
   }
-  const k = d[i + dir];
-  return k ? () => (location.hash = k) : null;
+  return d[i + dir] ? { route: d[i + dir] } : null;
+}
+// Le contenu d'une page, sans l'afficher (pour la faire glisser à côté de l'actuelle)
+function pageHTML(r) {
+  let { html } = ROUTES[r].view();
+  html = sober(html);
+  if (r !== "accueil" && APP_COLORS[r] && ROUTE_ICON[r]) html = html.replace("<h1>", `<h1 class="with-ic"><span class="h-ic" style="background:${APP_COLORS[r]}">${icon(ROUTE_ICON[r], 20, 2.2)}</span>`);
+  return html;
 }
 function swipeDots() {
   const d = dockOrder(), r = route(), cur = d.includes(r) ? r : ROUTES[r]?.parent;
@@ -818,34 +825,65 @@ function swipeDots() {
   el.classList.add("show"); clearTimeout(swipeDots.t); swipeDots.t = setTimeout(() => el.classList.remove("show"), 1100);
 }
 (function bindSwipe() {
-  let x0, y0, t0, mode, main;
+  // Comme un carrousel : la page actuelle suit le doigt et la suivante arrive collée à elle, d'un seul tenant
+  let x0, y0, t0, mode, main, ghost, rect, tgt = {}, lastX, lastT, vx = 0;
+  const W = () => innerWidth;
   const scrollsX = (el) => { for (; el && el !== document.body; el = el.parentElement) { const o = getComputedStyle(el).overflowX; if ((o === "auto" || o === "scroll") && el.scrollWidth > el.clientWidth + 2) return true; } return false; };
+  const ghostFor = (dir) => {
+    if (dir in tgt) return tgt[dir];
+    const t = swipeTarget(dir); let g = null;
+    if (t?.route) {
+      try {
+        g = document.createElement("div"); g.className = "sw-ghost" + (t.route === "accueil" ? " on-spring" : "");
+        g.innerHTML = `<main class="screen">${pageHTML(t.route)}</main>`;
+        Object.assign(g.style, { top: Math.max(0, rect.top) + "px", left: rect.left + "px", width: rect.width + "px", transform: `translateX(${dir * W()}px)` });
+        document.body.append(g);
+      } catch { g?.remove(); g = null; }
+    }
+    return (tgt[dir] = t ? { ...t, g } : null);
+  };
+  const clean = () => { for (const k in tgt) tgt[k]?.g?.remove(); tgt = {}; ghost = null; };
+  const place = (dx, anim) => {
+    const tr = anim ? `transform ${anim}ms cubic-bezier(.25,.8,.25,1)` : "none";
+    main.style.transition = tr; main.style.transform = dx ? `translateX(${dx}px)` : "";
+    for (const k in tgt) { const g = tgt[k]?.g; if (g) { g.style.transition = tr; g.style.transform = `translateX(${dx + k * W()}px)`; } }
+  };
   document.addEventListener("touchstart", (e) => {
     mode = null; main = null;
-    if (e.touches.length !== 1 || S.springEdit || $("#sheet-root")?.children.length) return;
+    if (e.touches.length !== 1 || S.springEdit || $("#sheet-root")?.children.length || $(".sw-ghost")) return;
     const t = e.target, tc = e.touches[0];
     if (!t.closest("main.screen") || t.closest("input, select, textarea, [contenteditable], .no-swipe, .apps.editing") || scrollsX(t)) return;
     if (tc.clientX < 24 || tc.clientX > innerWidth - 24) return; // le bord de l'écran : geste « retour » du téléphone
-    x0 = tc.clientX; y0 = tc.clientY; t0 = Date.now(); mode = "?"; main = $("main.screen");
+    x0 = lastX = tc.clientX; y0 = tc.clientY; t0 = lastT = Date.now(); vx = 0; mode = "?"; main = $("main.screen"); tgt = {};
   }, { passive: true });
   document.addEventListener("touchmove", (e) => {
     if (!mode || mode === "v") return;
-    const dx = e.touches[0].clientX - x0, dy = e.touches[0].clientY - y0;
-    if (mode === "?") { if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return; mode = Math.abs(dx) > Math.abs(dy) * 1.4 ? "h" : "v"; if (mode === "v") return; }
-    main.style.transition = "none";
-    main.style.transform = `translateX(${dx * 0.6}px)`; main.style.opacity = String(1 - Math.min(0.3, Math.abs(dx) / 1000));
+    const x = e.touches[0].clientX, dx = x - x0, dy = e.touches[0].clientY - y0, now = Date.now();
+    if (mode === "?") { if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return; mode = Math.abs(dx) > Math.abs(dy) * 1.3 ? "h" : "v"; if (mode === "v") return; rect = main.getBoundingClientRect(); }
+    vx = (x - lastX) / Math.max(1, now - lastT); lastX = x; lastT = now;
+    const dir = dx < 0 ? 1 : -1, t = ghostFor(dir);
+    place(t ? dx : dx * 0.25); // rien de ce côté : petit effet élastique
   }, { passive: true });
-  document.addEventListener("touchend", (e) => {
+  document.addEventListener("touchend", () => {
     if (mode !== "h") { mode = null; return; }
     mode = null;
-    const dx = e.changedTouches[0].clientX - x0, fast = Math.abs(dx) > 35 && Date.now() - t0 < 300;
-    const dir = dx < 0 ? 1 : -1, go = (Math.abs(dx) > 70 || fast) ? swipeTarget(dir) : null;
-    main.style.transition = "transform .08s ease-in, opacity .08s ease-in";
-    if (!go) { main.style.transform = ""; main.style.opacity = ""; return; }
-    main.style.transform = `translateX(${-dir * 60}px)`; main.style.opacity = "0";
-    setTimeout(() => { S.swipeDir = dir; clearTimeout(bindSwipe.t); bindSwipe.t = setTimeout(() => (S.swipeDir = 0), 700); go(); navigator.vibrate?.(8);
-      // si la page n'a pas été redessinée (onglet géré sur place), on la remet en place
-      setTimeout(() => { if (main.isConnected) { main.style.transition = ""; main.style.transform = ""; main.style.opacity = ""; } }, 30); }, 70);
+    const dx = lastX - x0, dir = dx < 0 ? 1 : -1, t = tgt[dir];
+    const go = t && (Math.abs(dx) > W() * 0.3 || (Math.abs(vx) > 0.35 && Math.sign(-vx) === dir));
+    if (!go) { place(0, 220); setTimeout(() => { main.style.transition = ""; clean(); }, 230); return; }
+    const left = W() - Math.abs(dx), ms = Math.max(120, Math.min(260, left / Math.max(Math.abs(vx), 1.4)));
+    if (t.g) {
+      place(-dir * W(), ms);
+      setTimeout(() => {
+        const keep = t.g; delete tgt[dir]; clean();
+        S.swipeDir = 0; S.swipeQuiet = true; location.hash = t.route; navigator.vibrate?.(6);
+        // la vraie page remplace l'image glissée, sans aucun saut
+        requestAnimationFrame(() => requestAnimationFrame(() => keep.remove()));
+        swipeDots();
+      }, ms);
+    } else { // onglet sur place (ex. Aujourd'hui / Demain) : glisse et revient de l'autre côté
+      place(-dir * W(), ms);
+      setTimeout(() => { clean(); t.click.click(); const m = $("main.screen"); m.style.transition = "none"; m.style.transform = `translateX(${dir * W() * 0.5}px)`; requestAnimationFrame(() => { m.style.transition = "transform 180ms cubic-bezier(.25,.8,.25,1)"; m.style.transform = ""; }); }, ms);
+    }
   }, { passive: true });
 })();
 
@@ -4919,7 +4957,7 @@ window.NousDeux = { S, get api() { return api; } }; // pratique pour déboguer
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "4.7.1";
+const APP_VERSION = "4.7.2";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;
