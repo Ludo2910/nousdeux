@@ -783,7 +783,71 @@ function render() {
   if (fab) $("#fab").onclick = fab;
   mount?.($("#app"));
   window.scrollTo(0, keepScroll ? y : 0);
+  if (S.swipeDir) { $("main.screen").classList.add(S.swipeDir > 0 ? "sw-in-l" : "sw-in-r"); S.swipeDir = 0; if (!pageTabs() || r === "planning" || r === "agenda") swipeDots(); }
 }
+
+/* ------------------------------------------------------------------ */
+/* v4.7 : balayer du doigt pour changer d'onglet, puis de page du dock */
+/* ------------------------------------------------------------------ */
+S.swipeDir = 0;
+const dockOrder = () => (store.get(DOCK_KEY, null) || DOCK_DEFAULT).filter((k) => ROUTES[k]);
+// Onglets de la page : « Calendrier | Planning », « Aujourd'hui | Demain »… (pas ceux d'un formulaire)
+const pageTabs = () => [...$$("main.screen .segbar, main.screen .seg")].find((t) => !t.closest("form, .sheet") && t.offsetParent);
+function swipeTarget(dir) {
+  const tabs = pageTabs();
+  if (tabs) {
+    const items = $$("a, button", tabs), i = items.findIndex((x) => x.classList.contains("on"));
+    if (i >= 0 && items[i + dir]) return () => items[i + dir].click();
+  }
+  const d = dockOrder(), r = route();
+  let i = d.indexOf(r);
+  if (i < 0) { // page hors du dock (Planning, Santé…) : on se repère sur sa page « parent »
+    const pi = d.indexOf(ROUTES[r]?.parent);
+    if (pi < 0) return null;
+    if (dir < 0) return () => (location.hash = d[pi]);
+    i = pi;
+  }
+  const k = d[i + dir];
+  return k ? () => (location.hash = k) : null;
+}
+function swipeDots() {
+  const d = dockOrder(), r = route(), cur = d.includes(r) ? r : ROUTES[r]?.parent;
+  let el = $("#swipe-dots");
+  if (!el) { el = document.createElement("div"); el.id = "swipe-dots"; document.body.append(el); }
+  el.innerHTML = d.map((k) => `<i class="${k === cur ? "on" : ""}" style="--app:${APP_COLORS[k] || (k === "accueil" ? "#5B4FE0" : "#8E8E93")}"></i>`).join("");
+  el.classList.add("show"); clearTimeout(swipeDots.t); swipeDots.t = setTimeout(() => el.classList.remove("show"), 1100);
+}
+(function bindSwipe() {
+  let x0, y0, t0, mode, main;
+  const scrollsX = (el) => { for (; el && el !== document.body; el = el.parentElement) { const o = getComputedStyle(el).overflowX; if ((o === "auto" || o === "scroll") && el.scrollWidth > el.clientWidth + 2) return true; } return false; };
+  document.addEventListener("touchstart", (e) => {
+    mode = null; main = null;
+    if (e.touches.length !== 1 || S.springEdit || $("#sheet-root")?.children.length) return;
+    const t = e.target, tc = e.touches[0];
+    if (!t.closest("main.screen") || t.closest("input, select, textarea, [contenteditable], .no-swipe, .apps.editing") || scrollsX(t)) return;
+    if (tc.clientX < 24 || tc.clientX > innerWidth - 24) return; // le bord de l'écran : geste « retour » du téléphone
+    x0 = tc.clientX; y0 = tc.clientY; t0 = Date.now(); mode = "?"; main = $("main.screen");
+  }, { passive: true });
+  document.addEventListener("touchmove", (e) => {
+    if (!mode || mode === "v") return;
+    const dx = e.touches[0].clientX - x0, dy = e.touches[0].clientY - y0;
+    if (mode === "?") { if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return; mode = Math.abs(dx) > Math.abs(dy) * 1.4 ? "h" : "v"; if (mode === "v") return; }
+    main.style.transition = "none";
+    main.style.transform = `translateX(${dx * 0.45}px)`; main.style.opacity = String(1 - Math.min(0.35, Math.abs(dx) / 900));
+  }, { passive: true });
+  document.addEventListener("touchend", (e) => {
+    if (mode !== "h") { mode = null; return; }
+    mode = null;
+    const dx = e.changedTouches[0].clientX - x0, fast = Math.abs(dx) > 40 && Date.now() - t0 < 250;
+    const dir = dx < 0 ? 1 : -1, go = (Math.abs(dx) > 80 || fast) ? swipeTarget(dir) : null;
+    main.style.transition = "transform .18s ease, opacity .18s ease";
+    if (!go) { main.style.transform = ""; main.style.opacity = ""; return; }
+    main.style.transform = `translateX(${-dir * 60}px)`; main.style.opacity = "0";
+    setTimeout(() => { S.swipeDir = dir; clearTimeout(bindSwipe.t); bindSwipe.t = setTimeout(() => (S.swipeDir = 0), 700); go(); navigator.vibrate?.(8);
+      // si la page n'a pas été redessinée (onglet géré sur place), on la remet en place
+      setTimeout(() => { if (main.isConnected) { main.style.transition = ""; main.style.transform = ""; main.style.opacity = ""; } }, 60); }, 140);
+  }, { passive: true });
+})();
 
 /* ---------- Lignes réutilisables ---------- */
 // Événements NousDeux + événements importés de Google / iCloud
@@ -4855,7 +4919,7 @@ window.NousDeux = { S, get api() { return api; } }; // pratique pour déboguer
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "4.6.1";
+const APP_VERSION = "4.7.0";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;
