@@ -1008,10 +1008,10 @@ nav.bottom i.dock-rm { font-style: normal; position: absolute; width: 24px; heig
 
 /* v4.7 : balayer pour changer d'onglet / de page */
 main.screen { touch-action: pan-y pinch-zoom; }
-@keyframes swInL { from { transform: translateX(60px); opacity: 0; } to { transform: none; opacity: 1; } }
-@keyframes swInR { from { transform: translateX(-60px); opacity: 0; } to { transform: none; opacity: 1; } }
-main.screen.sw-in-l { animation: swInL .2s ease-out; }
-main.screen.sw-in-r { animation: swInR .2s ease-out; }
+@keyframes swInL { from { transform: translateX(36px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes swInR { from { transform: translateX(-36px); opacity: 0; } to { transform: none; opacity: 1; } }
+main.screen.sw-in-l { animation: swInL .12s ease-out; }
+main.screen.sw-in-r { animation: swInR .12s ease-out; }
 #swipe-dots { position: fixed; left: 50%; bottom: calc(118px + env(safe-area-inset-bottom)); transform: translate(-50%, 8px); display: flex; gap: 7px; padding: 7px 11px; border-radius: 99px; background: color-mix(in srgb, var(--card) 88%, transparent); backdrop-filter: blur(12px); box-shadow: 0 4px 16px rgba(0,0,0,.15); opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 60; }
 #swipe-dots.show { opacity: 1; transform: translate(-50%, 0); }
 #swipe-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); opacity: .45; transition: all .2s; }

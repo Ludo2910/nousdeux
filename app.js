@@ -833,19 +833,19 @@ function swipeDots() {
     const dx = e.touches[0].clientX - x0, dy = e.touches[0].clientY - y0;
     if (mode === "?") { if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return; mode = Math.abs(dx) > Math.abs(dy) * 1.4 ? "h" : "v"; if (mode === "v") return; }
     main.style.transition = "none";
-    main.style.transform = `translateX(${dx * 0.45}px)`; main.style.opacity = String(1 - Math.min(0.35, Math.abs(dx) / 900));
+    main.style.transform = `translateX(${dx * 0.6}px)`; main.style.opacity = String(1 - Math.min(0.3, Math.abs(dx) / 1000));
   }, { passive: true });
   document.addEventListener("touchend", (e) => {
     if (mode !== "h") { mode = null; return; }
     mode = null;
-    const dx = e.changedTouches[0].clientX - x0, fast = Math.abs(dx) > 40 && Date.now() - t0 < 250;
-    const dir = dx < 0 ? 1 : -1, go = (Math.abs(dx) > 80 || fast) ? swipeTarget(dir) : null;
-    main.style.transition = "transform .18s ease, opacity .18s ease";
+    const dx = e.changedTouches[0].clientX - x0, fast = Math.abs(dx) > 35 && Date.now() - t0 < 300;
+    const dir = dx < 0 ? 1 : -1, go = (Math.abs(dx) > 70 || fast) ? swipeTarget(dir) : null;
+    main.style.transition = "transform .08s ease-in, opacity .08s ease-in";
     if (!go) { main.style.transform = ""; main.style.opacity = ""; return; }
     main.style.transform = `translateX(${-dir * 60}px)`; main.style.opacity = "0";
     setTimeout(() => { S.swipeDir = dir; clearTimeout(bindSwipe.t); bindSwipe.t = setTimeout(() => (S.swipeDir = 0), 700); go(); navigator.vibrate?.(8);
       // si la page n'a pas été redessinée (onglet géré sur place), on la remet en place
-      setTimeout(() => { if (main.isConnected) { main.style.transition = ""; main.style.transform = ""; main.style.opacity = ""; } }, 60); }, 140);
+      setTimeout(() => { if (main.isConnected) { main.style.transition = ""; main.style.transform = ""; main.style.opacity = ""; } }, 30); }, 70);
   }, { passive: true });
 })();
 
@@ -4746,7 +4746,7 @@ function viewSettings() {
         : "Dans <b>Chrome</b> : menu <b>⋮</b> → « Ajouter à l'écran d'accueil » / « Installer l'application »."}</div>
       ${deferredInstall ? `<button class="btn" id="install">Installer maintenant</button>` : ""}</div>
     ${api.demo ? "" : `<button class="btn danger" id="logout">Se déconnecter</button>`}
-    <div class="hint" style="text-align:center;margin-top:20px">NousDeux · version 3.0 · mise à jour automatique</div>`;
+    <div class="hint" style="text-align:center;margin-top:20px">NousDeux · version ${APP_VERSION} · mise à jour automatique</div>`;
   return {
     html, mount(root) {
       bindTestNotif(root);
@@ -4919,7 +4919,7 @@ window.NousDeux = { S, get api() { return api; } }; // pratique pour déboguer
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "4.7.0";
+const APP_VERSION = "4.7.1";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;
