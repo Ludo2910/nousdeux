@@ -1023,3 +1023,29 @@ main.screen.sw-in-r { animation: swInR .12s ease-out; }
 .sw-ghost main.screen { margin: 0 auto; }
 .sw-ghost.on-spring { background: #111; }
 .sw-ghost.on-spring .screen { min-height: 100dvh; box-sizing: border-box; padding-top: calc(env(safe-area-inset-top) + 18px); }
+
+/* v4.8 : vue mois façon Google Agenda */
+.agenda-month > .card { padding: 12px 6px 8px; }
+.agenda-month .cal-head { padding: 0 6px; }
+.mw { display: grid; gap: 4px; }
+.mw-dow, .mw-row { display: grid; grid-template-columns: 22px repeat(7, minmax(0, 1fr)); column-gap: 3px; }
+.mw-dow span { text-align: center; font-size: 12px; color: var(--muted); padding: 2px 0 4px; }
+.mw-dow span.on { color: var(--accent); font-weight: 800; }
+.mw-row { row-gap: 2px; align-content: start; }
+.mw-wk { grid-column: 1; grid-row: 1 / -1; height: 100%; border-radius: 8px; background: color-mix(in srgb, var(--text) 5%, transparent); color: var(--muted); font-size: 11px; font-weight: 700; text-align: center; padding-top: 5px; box-sizing: border-box; }
+.mw-row { position: relative; }
+.mw-day { grid-row: 1 / -1; height: 100%; min-width: 0; border: 0; padding: 4px 0 0; border-radius: 9px; background: color-mix(in srgb, var(--text) 4%, transparent); color: var(--text); display: flex; justify-content: center; align-items: flex-start; font: inherit; cursor: pointer; }
+.mw-row { min-height: 0; }
+.mw-row > * { min-width: 0; }
+.mw-row .mw-day { align-self: stretch; }
+.mw-n { font-size: 13px; font-weight: 600; line-height: 18px; min-width: 22px; padding: 0 4px; border-radius: 9px; box-sizing: border-box; }
+.mw-day.out .mw-n { opacity: .4; }
+.mw-day.today .mw-n { background: var(--accent); color: #fff; }
+.mw-day.sel { box-shadow: inset 0 0 0 2px var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.mw-ev { font-style: normal; pointer-events: none; display: block; height: 16px; line-height: 16px; font-size: 11px; font-weight: 600; padding: 0 3px; border-radius: 4px; background: var(--c); color: #fff; white-space: nowrap; overflow: hidden; margin: 0 1px; box-sizing: border-box; }
+.mw-ev.timed { background: color-mix(in srgb, var(--c) 82%, #000); }
+.mw-ev.task { background: color-mix(in srgb, var(--c) 30%, var(--card)); color: var(--text); box-shadow: inset 0 0 0 1px var(--c); }
+.mw-ev.cl { border-top-left-radius: 0; border-bottom-left-radius: 0; margin-left: -2px; }
+.mw-ev.cr { border-top-right-radius: 0; border-bottom-right-radius: 0; margin-right: -2px; }
+.mw-more { font-style: normal; pointer-events: none; font-size: 11px; font-weight: 700; color: var(--muted); line-height: 16px; padding-left: 4px; }
+@media (min-width: 900px) { .mw-ev { font-size: 12px; } .mw-n { font-size: 14px; } }

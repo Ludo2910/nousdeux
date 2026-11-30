@@ -1111,6 +1111,59 @@ function homeSheet() {
 /* ------------------------------------------------------------------ */
 /* Vue : Agenda                                                        */
 /* ------------------------------------------------------------------ */
+/* v4.8 : vue mois façon Google Agenda (les événements écrits dans les cases, les séjours en bandeau) */
+const isoWeek = (d) => { const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())); t.setUTCDate(t.getUTCDate() + 4 - (t.getUTCDay() || 7)); return Math.ceil(((t - Date.UTC(t.getUTCFullYear(), 0, 1)) / 864e5 + 1) / 7); };
+function evSpan(e) {
+  const s0 = startOfDay(new Date(e.start_at));
+  let en = e.end_at ? new Date(e.end_at) : null, last = s0;
+  if (en) {
+    if (e.all_day || (en.getHours() === 0 && en.getMinutes() === 0)) en = new Date(en.getTime() - 1); // fin « exclusive » à minuit
+    const l = startOfDay(en); if (l > s0) last = l;
+  }
+  return [s0, last];
+}
+function monthGrid(m, sel, today) {
+  const first = new Date(m.getFullYear(), m.getMonth(), 1), off = (first.getDay() + 6) % 7;
+  const start = addDays(first, -off);
+  const weeks = Math.ceil((off + new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate()) / 7);
+  const end = addDays(start, weeks * 7);
+  const desk = innerWidth >= 900;
+  const rowH = Math.max(86, Math.min(desk ? 160 : 132, Math.floor((innerHeight - (desk ? 220 : 300)) / weeks)));
+  const N = Math.max(2, Math.floor((rowH - 26) / 18)); // lignes d'événements visibles par case
+  const items = [];
+  allEvents().forEach((e) => { const [a, b] = evSpan(e); if (b < start || a >= end) return; items.push({ a, b, t: e.title, c: personColor(e.owner_id), ad: !!e.all_day || b > a, k: e.start_at }); });
+  S.tasks.filter((t) => t.due_at && !t.done).forEach((t) => { const a = startOfDay(new Date(t.due_at)); if (a < start || a >= end) return; items.push({ a, b: a, t: t.title, c: personColor(t.assignee_id), task: true, k: t.due_at }); });
+  const dn = (x, y) => Math.round((startOfDay(x) - startOfDay(y)) / 864e5);
+  let rows = "";
+  for (let w = 0; w < weeks; w++) {
+    const ws = addDays(start, w * 7), we = addDays(ws, 6);
+    const segs = items.filter((it) => it.b >= ws && it.a <= we).map((it) => ({ ...it, c1: Math.max(0, dn(it.a, ws)), c2: Math.min(6, dn(it.b, ws)), cl: it.a < ws, cr: it.b > we }))
+      .sort((x, y) => (y.c2 - y.c1) - (x.c2 - x.c1) || (y.ad - x.ad) || (!!x.task - !!y.task) || String(x.k).localeCompare(String(y.k)));
+    const lanes = [];
+    for (const sg of segs) {
+      let l = 0; while (lanes[l] && lanes[l].slice(sg.c1, sg.c2 + 1).some(Boolean)) l++;
+      (lanes[l] ||= Array(7).fill(false)).fill(true, sg.c1, sg.c2 + 1); sg.l = l;
+    }
+    const used = [...Array(7)].map((_, c) => segs.filter((sg) => sg.c1 <= c && c <= sg.c2).reduce((mx, sg) => Math.max(mx, sg.l + 1), 0));
+    const vis = (sg, c) => sg.l < N - 1 || used[c] <= N;
+    let chips = "";
+    for (const sg of segs) {
+      // une barre peut être coupée là où une case déborde (« +2 »)
+      for (let c = sg.c1; c <= sg.c2; ) {
+        if (!vis(sg, c)) { c++; continue; }
+        let c2 = c; while (c2 + 1 <= sg.c2 && vis(sg, c2 + 1)) c2++;
+        chips += `<i class="mw-ev ${sg.task ? "task" : ""} ${sg.ad ? "" : "timed"} ${c === sg.c1 && sg.cl ? "cl" : ""} ${c2 === sg.c2 && sg.cr ? "cr" : ""}" style="grid-column:${c + 2}/${c2 + 3};grid-row:${sg.l + 2};--c:${esc(sg.c)}">${sg.task ? "✓ " : ""}${esc(sg.t)}</i>`;
+        c = c2 + 1;
+      }
+    }
+    for (let c = 0; c < 7; c++) if (used[c] > N) chips += `<i class="mw-more" style="grid-column:${c + 2};grid-row:${N + 1}">+${segs.filter((sg) => sg.c1 <= c && c <= sg.c2 && sg.l >= N - 1).length}</i>`;
+    rows += `<div class="mw-row" style="height:${rowH}px;grid-template-rows:24px repeat(${N}, 16px)">
+      <div class="mw-wk">${isoWeek(ws)}</div>
+      ${[...Array(7)].map((_, c) => { const d = addDays(ws, c); return `<button class="mw-day ${d.getMonth() !== m.getMonth() ? "out" : ""} ${sameDay(d, today) ? "today" : ""} ${sameDay(d, sel) ? "sel" : ""}" data-day="${ymd(d)}" style="grid-column:${c + 2}"><span class="mw-n">${d.getDate()}</span></button>`; }).join("")}
+      ${chips}</div>`;
+  }
+  return `<div class="mw"><div class="mw-dow"><span></span>${["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."].map((d, i) => `<span class="${i === (today.getDay() + 6) % 7 && sameDay(startOfDay(today), today) && today >= start && today < end ? "on" : ""}">${d}</span>`).join("")}</div>${rows}</div>`;
+}
 function viewAgenda() {
   const m = S.calMonth;
   const first = new Date(m.getFullYear(), m.getMonth(), 1);
@@ -1132,17 +1185,7 @@ function viewAgenda() {
     <div class="agenda-split"><div class="agenda-month">
     <div class="card">
       <div class="cal-head"><button class="icon-btn" id="prev">‹</button><h2>${esc(fmtMonth.format(m))}</h2><button class="icon-btn" id="next">›</button></div>
-      <div class="cal">
-        ${["L", "M", "M", "J", "V", "S", "D"].map((d) => `<div class="dow">${d}</div>`).join("")}
-        ${days.map((d) => {
-          const evs = evByDay[ymd(d)] || [];
-          const colors = [...new Set(evs.map((e) => personColor(e.owner_id)))].slice(0, 3);
-          if ((tasksByDay[ymd(d)] || []).length && colors.length < 3) colors.push("var(--muted)");
-          return `<button class="day ${d.getMonth() !== m.getMonth() ? "out" : ""} ${sameDay(d, today) ? "today" : ""} ${sameDay(d, sel) ? "sel" : ""}" data-day="${ymd(d)}">
-            ${d.getDate()}<span class="dots">${colors.map((c) => `<span class="dot" style="background:${esc(c)}"></span>`).join("")}</span>
-            <span class="cell-evs">${evs.slice().sort((a, b) => (b.all_day - a.all_day) || a.start_at.localeCompare(b.start_at)).slice(0, 3).map((e) => `<i style="--c:${esc(personColor(e.owner_id))}">${e.all_day ? "" : hm(new Date(e.start_at)) + " "}${esc(e.title)}</i>`).join("")}${evs.length > 3 ? `<i class="more">+${evs.length - 3}</i>` : ""}</span></button>`;
-        }).join("")}
-      </div>
+      ${monthGrid(m, sel, today)}
     </div>
     </div><div class="agenda-day">
     <div class="group-title">${esc(fmtDay.format(sel))}</div>
@@ -4957,7 +5000,7 @@ window.NousDeux = { S, get api() { return api; } }; // pratique pour déboguer
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "4.7.2";
+const APP_VERSION = "4.8.0";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;
