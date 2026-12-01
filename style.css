@@ -1074,3 +1074,15 @@ main.screen.sw-in-r { animation: swInR .12s ease-out; }
 .tn-new .btn { width: auto; margin: 0; padding: 10px 14px; flex: none; }
 .tn-meta { display: block; margin-top: 2px; color: var(--text); opacity: .75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tn-meta i { font-style: normal; color: var(--muted); }
+
+/* v4.11 : sortir une icône d'un dossier */
+.folder-box .apps.editing { touch-action: none; }
+.folder-box .app { position: relative; }
+.f-out { position: absolute; top: -6px; left: calc(50% - 38px); width: 24px; height: 24px; border-radius: 50%; background: #fff; color: #111; font-style: normal; font-weight: 800; font-size: 14px; display: grid; place-items: center; box-shadow: 0 2px 6px rgba(0,0,0,.3); z-index: 2; cursor: pointer; }
+.f-add .app-ic { background: rgba(255,255,255,.22); color: #fff; font-size: 30px; display: grid; place-items: center; border: 2px dashed rgba(255,255,255,.6); box-sizing: border-box; }
+.f-hint { color: rgba(255,255,255,.85); font-size: 13px; text-align: center; margin: 0; text-shadow: 0 1px 3px rgba(0,0,0,.4); }
+.f-empty { grid-column: 1 / -1; color: rgba(255,255,255,.8); text-align: center; }
+.f-done { border: 0; border-radius: 99px; padding: 10px 28px; background: rgba(255,255,255,.9); color: #111; font-weight: 700; font-size: 16px; }
+.f-ghost { position: fixed; z-index: 1000; pointer-events: none; transition: none; }
+.f-ghost .app-l { color: #fff; }
+.folder-ov.f-leaving .folder-box > .apps { opacity: .35; transition: opacity .15s; }

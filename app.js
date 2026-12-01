@@ -2635,6 +2635,23 @@ const FOLDERS = {
   famille: ["Famille", ["enfants", "sante", "recettes", "moments"]],
   reglages_f: ["Réglages", ["reglages", "notifications", "agendas", "raccourcis", "sauvegarde", "activite"]],
 };
+// v4.11 : le contenu des dossiers se règle (sortir une icône sur l'accueil, en remettre une)
+const FOLDERS_KEY = "nousdeux-dossiers";
+function folderApps(k) {
+  const saved = store.get(FOLDERS_KEY, {}), home = appLayout().order;
+  return (saved[k] || FOLDERS[k][1]).filter((x) => APP_LIST[x] && !home.includes(x));
+}
+function saveFolder(k, list) { const saved = store.get(FOLDERS_KEY, {}); saved[k] = list; store.set(FOLDERS_KEY, saved); }
+function appOutOfFolder(k, x) {
+  saveFolder(k, folderApps(k).filter((y) => y !== x));
+  const l = appLayout(); l.order = l.order.filter((y) => y !== x); l.hidden = l.hidden.filter((y) => y !== x);
+  const fi = l.order.indexOf(k); l.order.splice(fi >= 0 ? fi + 1 : l.order.length, 0, x); // juste après le dossier
+  saveLayout(l);
+}
+function appIntoFolder(k, x) {
+  const l = appLayout(); l.order = l.order.filter((y) => y !== x); saveLayout(l);
+  saveFolder(k, [...folderApps(k).filter((y) => y !== x), x]);
+}
 function appBadge(k) {
   if (k === "courses") return S.shopping_items.filter((i) => !i.checked).length;
   if (k === "taches") return S.tasks.filter((t) => !t.done && t.assignee_id === S.me.id).length;
@@ -2642,14 +2659,14 @@ function appBadge(k) {
   if (k === "sante") return (S.health_items || []).filter((x) => !x.done_date && x.due_date && daysTo(x.due_date) <= 7).length;
   if (k === "sauvegarde") return backupLate() ? "!" : 0;
   if (k === "recap") return new Date().getDay() === 0 && new Date().getHours() >= 12 ? "!" : 0;
-  if (FOLDERS[k]) { const n = FOLDERS[k][1].reduce((s, x) => s + (Number(appBadge(x)) || 0), 0); return n || (FOLDERS[k][1].some((x) => appBadge(x) === "!") ? "!" : 0); }
+  if (FOLDERS[k]) { const n = folderApps(k).reduce((s, x) => s + (Number(appBadge(x)) || 0), 0); return n || (folderApps(k).some((x) => appBadge(x) === "!") ? "!" : 0); }
   return 0;
 }
 const appIcon = (k) => ({ jour: "sun", rentre: "car", ajouter: "plus" }[k] || ROUTE_ICON[k] || "dots");
 function appTile(k, label, color, extra = "") {
   const b = appBadge(k);
   const inner = FOLDERS[k]
-    ? `<span class="app-ic folder">${FOLDERS[k][1].slice(0, 4).map((x) => `<i style="background:${APP_COLORS[x] || "#8E8E93"}">${icon(appIcon(x), 11, 2.4)}</i>`).join("")}</span>`
+    ? `<span class="app-ic folder">${folderApps(k).slice(0, 4).map((x) => `<i style="background:${APP_COLORS[x] || "#8E8E93"}">${icon(appIcon(x), 11, 2.4)}</i>`).join("")}</span>`
     : `<span class="app-ic" style="background:${color}">${icon(appIcon(k), 28, 2)}</span>`;
   return `<button class="app" data-app="${k}" ${extra}>${inner}${b ? `<b class="app-badge">${b}</b>` : ""}<span class="app-l">${esc(label)}</span></button>`;
 }
@@ -2733,7 +2750,7 @@ function bindSpringEdit(root) {
   window.addEventListener("hashchange", off, { once: true }); bindSpringEdit.off?.(); bindSpringEdit.off = off;
   bindDockEdit(navEl);
   $("#ed-done", root).onclick = () => { S.springEdit = false; render(); };
-  $("#ed-reset", root).onclick = () => { if (!confirm("Remettre les icônes et le dock comme au départ ?")) return; store.set(APPS_KEY, null); store.set(DOCK_KEY, null); render(); };
+  $("#ed-reset", root).onclick = () => { if (!confirm("Remettre les icônes, les dossiers et le dock comme au départ ?")) return; store.set(APPS_KEY, null); store.set(DOCK_KEY, null); store.set(FOLDERS_KEY, null); render(); };
   $("#ed-add", root).onclick = () => {
     const off = Object.keys(APP_LIST).filter((k) => !L.order.includes(k) || L.hidden.includes(k));
     openSheet(`<h3>Ajouter une icône à l'écran</h3>${off.length ? `<div class="apps in sheet-apps">${off.map((k) => `<button class="app" data-put="${k}"><span class="app-ic${FOLDERS[k] ? " folder" : ""}" style="background:${FOLDERS[k] ? "var(--muted)" : APP_COLORS[k] || ({ rentre: "#0EA5E9", ajouter: "#1C1C1E" }[k]) || "#8E8E93"}">${FOLDERS[k] ? "" : icon(appIcon(k), 28, 2)}</span><span class="app-l dark">${esc(APP_LIST[k])}</span></button>`).join("")}</div>` : `<p class="hint">Toutes les icônes sont déjà sur l'écran.</p>`}`, (r) => {
@@ -2824,14 +2841,67 @@ function openApp(k) {
   if (k === "ajouter") return addSheet();
   location.hash = k;
 }
-function folderSheet(k) {
-  const [name, list] = FOLDERS[k];
+function folderSheet(k, editing = false) {
+  const name = FOLDERS[k][0], list = folderApps(k);
+  $(".folder-ov")?.remove();
   const ov = document.createElement("div"); ov.className = "folder-ov";
-  ov.innerHTML = `<div class="folder-box" role="dialog" aria-label="${esc(name)}"><b class="folder-t">${esc(name)}</b><div class="apps in">${list.map((x) => appTile(x, ROUTES[x].label, APP_COLORS[x] || "#8E8E93")).join("")}</div></div>`;
+  ov.innerHTML = `<div class="folder-box" role="dialog" aria-label="${esc(name)}"><b class="folder-t">${esc(name)}</b>
+    <div class="apps in ${editing ? "editing" : ""}">${list.map((x) => appTile(x, APP_LIST[x] || ROUTES[x]?.label || x, APP_COLORS[x] || "#8E8E93", editing ? "" : "")).join("")}${editing ? `<button class="app f-add" data-fadd><span class="app-ic">+</span><span class="app-l">Ajouter</span></button>` : ""}${!list.length && !editing ? `<p class="f-empty">Dossier vide</p>` : ""}</div>
+    <p class="f-hint">${editing ? "Glisse une icône hors du cadre (ou touche ↗) pour la mettre sur l'accueil." : "Appui long sur une icône pour la sortir du dossier."}</p>
+    ${editing ? `<button class="f-done">OK</button>` : ""}</div>`;
   ov.style.background = "rgba(0,0,0,.35)";
   document.body.appendChild(ov);
-  ov.onclick = (e) => { if (e.target === ov) ov.remove(); };
-  $$("[data-app]", ov).forEach((b) => (b.onclick = () => { ov.remove(); openApp(b.dataset.app); }));
+  const box = $(".folder-box", ov), grid = $(".apps", ov);
+  const close = () => { ov.remove(); render(); };
+  ov.onclick = (e) => { if (e.target === ov) editing ? close() : ov.remove(); };
+  $(".f-done", ov)?.addEventListener("click", close);
+  if (editing) {
+    $$(".app[data-app]", grid).forEach((b) => b.insertAdjacentHTML("beforeend", `<i class="f-out" data-out="${b.dataset.app}" aria-label="Mettre sur l'accueil">↗</i>`));
+    $$("[data-out]", grid).forEach((o) => o.addEventListener("click", (e) => { e.stopPropagation(); appOutOfFolder(k, o.dataset.out); toast(`↗ ${APP_LIST[o.dataset.out]} est sur l'accueil`); folderSheet(k, true); render(); }));
+    $("[data-fadd]", grid).onclick = () => {
+      const home = appLayout().order.filter((x) => !FOLDERS[x] && !["ajouter", "recherche", "rentre"].includes(x));
+      openSheet(`<h3>Mettre dans « ${esc(name)} »</h3><div class="apps in sheet-apps">${home.map((x) => `<button class="app" data-in="${x}"><span class="app-ic" style="background:${APP_COLORS[x] || "#8E8E93"}">${icon(appIcon(x), 28, 2)}</span><span class="app-l dark">${esc(APP_LIST[x])}</span></button>`).join("")}</div>`, (r) => {
+        $$("[data-in]", r).forEach((b) => (b.onclick = () => { appIntoFolder(k, b.dataset.in); closeSheet(); folderSheet(k, true); render(); }));
+      });
+    };
+  }
+  // appui long → mode modification ; puis glisser une icône hors du cadre → sur l'accueil
+  let t = null, drag = null, sx = 0, sy = 0;
+  grid.addEventListener("pointerdown", (e) => {
+    const a = e.target.closest(".app[data-app]"); if (!a || e.target.closest("[data-out]")) return;
+    sx = e.clientX; sy = e.clientY;
+    const startDrag = () => {
+      const r = a.getBoundingClientRect(), g = a.cloneNode(true); g.className = "app f-ghost";
+      Object.assign(g.style, { left: r.left + "px", top: r.top + "px", width: r.width + "px" });
+      document.body.append(g); a.style.opacity = ".25";
+      drag = { a, g, x: e.clientX, y: e.clientY, r, k: a.dataset.app };
+    };
+    t = setTimeout(() => { t = null; navigator.vibrate?.(15); if (!editing) { editing = true; folderSheet(k, true); return; } startDrag(); }, editing ? 180 : 450);
+  });
+  const move = (e) => {
+    if (t && Math.hypot(e.clientX - sx, e.clientY - sy) > 8) { clearTimeout(t); t = null; }
+    if (!drag) return;
+    e.preventDefault();
+    drag.g.style.transform = `translate(${e.clientX - drag.x}px, ${e.clientY - drag.y}px) scale(1.12)`;
+    const br = box.getBoundingClientRect(), out = e.clientX < br.left || e.clientX > br.right || e.clientY < br.top - 30 || e.clientY > br.bottom;
+    ov.classList.toggle("f-leaving", out);
+  };
+  const up = (e) => {
+    if (t) { clearTimeout(t); t = null; }
+    if (!drag) return;
+    const d = drag; drag = null; d.g.remove(); d.a.style.opacity = "";
+    if (ov.classList.contains("f-leaving")) {
+      appOutOfFolder(k, d.k); ov.remove();
+      S.springEdit = true; render(); // l'icône arrive sur l'accueil, en mode modification pour la placer
+      toast(`↗ ${APP_LIST[d.k]} est sur l'accueil : glisse-la où tu veux`);
+    }
+    ov.classList.remove("f-leaving");
+  };
+  // à l'écoute de toute la page : le doigt peut sortir du dossier, et même de l'écran
+  document.addEventListener("pointermove", move, { passive: false });
+  document.addEventListener("pointerup", up); document.addEventListener("pointercancel", up);
+  new MutationObserver((_, o) => { if (!ov.isConnected) { document.removeEventListener("pointermove", move); document.removeEventListener("pointerup", up); document.removeEventListener("pointercancel", up); o.disconnect(); } }).observe(document.body, { childList: true });
+  $$("[data-app]", ov).forEach((b) => (b.onclick = (e) => { if (editing) return e.preventDefault(); ov.remove(); openApp(b.dataset.app); }));
 }
 function addSheet() {
   const opts = [["ev", "cal", "Événement", "#FF3B30"], ["task", "check", "Tâche", "#0A84FF"], ["shop", "cart", "Course", "#34C759"], ["mot", "note", "Message", "#30B0C7"], ["sante", "health", "Rappel santé", "#FF2D55"], ["recette", "book", "Recette", "#FF9500"]];
@@ -5078,7 +5148,7 @@ window.NousDeux = { S, get api() { return api; } }; // pratique pour déboguer
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "4.10.0";
+const APP_VERSION = "4.11.0";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;
