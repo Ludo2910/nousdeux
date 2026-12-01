@@ -2638,10 +2638,10 @@ const FOLDERS = {
 // v4.11 : le contenu des dossiers se règle (sortir une icône sur l'accueil, en remettre une)
 const FOLDERS_KEY = "nousdeux-dossiers";
 function folderApps(k) {
-  const saved = store.get(FOLDERS_KEY, {}), home = appLayout().order;
+  const saved = store.get(FOLDERS_KEY, {}) || {}, home = appLayout().order;
   return (saved[k] || FOLDERS[k][1]).filter((x) => APP_LIST[x] && !home.includes(x));
 }
-function saveFolder(k, list) { const saved = store.get(FOLDERS_KEY, {}); saved[k] = list; store.set(FOLDERS_KEY, saved); }
+function saveFolder(k, list) { const saved = store.get(FOLDERS_KEY, {}) || {}; saved[k] = list; store.set(FOLDERS_KEY, saved); }
 function appOutOfFolder(k, x) {
   saveFolder(k, folderApps(k).filter((y) => y !== x));
   const l = appLayout(); l.order = l.order.filter((y) => y !== x); l.hidden = l.hidden.filter((y) => y !== x);
@@ -5148,7 +5148,7 @@ window.NousDeux = { S, get api() { return api; } }; // pratique pour déboguer
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "4.11.0";
+const APP_VERSION = "4.11.1";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;
