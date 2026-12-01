@@ -1056,3 +1056,21 @@ main.screen.sw-in-r { animation: swInR .12s ease-out; }
 .ev-pal button.on { box-shadow: 0 0 0 3px var(--card), 0 0 0 5px var(--c); transform: scale(.92); }
 .ev-pal button.none { background: var(--bg); color: var(--muted); font-size: 14px; box-shadow: inset 0 0 0 1.5px var(--line); }
 .ev-pal button.none.on { box-shadow: inset 0 0 0 1.5px var(--line), 0 0 0 3px var(--card), 0 0 0 5px var(--muted); }
+
+/* v4.10 : suivi des tâches */
+.tn-box { margin-top: 6px; }
+#tn-list { display: grid; gap: 10px; margin: 6px 0 10px; max-height: 300px; overflow-y: auto; }
+.tn { display: flex; gap: 10px; align-items: flex-start; }
+.tn-dot { width: 10px; height: 10px; border-radius: 50%; margin-top: 5px; flex: none; }
+.tn-b { flex: 1; min-width: 0; background: var(--bg); border-radius: 12px; padding: 8px 10px; }
+.tn-h { display: flex; align-items: baseline; gap: 8px; font-size: 13px; }
+.tn-h small { color: var(--muted); }
+.tn-del { margin-left: auto; border: 0; background: none; color: var(--muted); font-size: 13px; cursor: pointer; padding: 0 2px; }
+.tn-t { margin-top: 2px; font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; }
+.tn-quick { margin-bottom: 8px; }
+.tn-quick button { font-size: 13px; }
+.tn-new { display: flex; gap: 8px; align-items: flex-end; }
+.tn-new textarea { flex: 1; margin: 0; min-height: 44px; }
+.tn-new .btn { width: auto; margin: 0; padding: 10px 14px; flex: none; }
+.tn-meta { display: block; margin-top: 2px; color: var(--text); opacity: .75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tn-meta i { font-style: normal; color: var(--muted); }

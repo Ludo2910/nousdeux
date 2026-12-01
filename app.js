@@ -9,7 +9,7 @@ const CFG = window.NOUSDEUX_CONFIG || {};
 const DEMO = !(CFG.supabaseUrl && CFG.supabaseKey);
 const BOTH_COLOR = "#9b6bff";
 const COLORS = ["#4f7cff", "#ff5f8f", "#2fb67c", "#ff9f1c", "#9b6bff", "#00b5d8", "#e5484d", "#6b7086"];
-const TABLES = ["events", "tasks", "shopping_lists", "shopping_items", "external_events", "vault_items", "wishes", "special_dates", "love_notes", "checklists", "checklist_items", "activity", "schedule_blocks", "shopping_favorites", "children", "child_care", "child_log", "child_contacts", "health_items", "health_docs", "recipes", "event_colors"];
+const TABLES = ["events", "tasks", "shopping_lists", "shopping_items", "external_events", "vault_items", "wishes", "special_dates", "love_notes", "checklists", "checklist_items", "activity", "schedule_blocks", "shopping_favorites", "children", "child_care", "child_log", "child_contacts", "health_items", "health_docs", "recipes", "event_colors", "task_notes"];
 const FN_NAME = "nousdeux-agenda";
 
 /* ------------------------------------------------------------------ */
@@ -531,7 +531,7 @@ const personColor = (id) => (id == null ? BOTH_COLOR : S.members.find((m) => m.i
 const isMine = (id) => id == null || id === S.me?.id;
 
 async function loadAll() {
-  const [members, ...rows] = await Promise.all([api.members(), ...TABLES.map((t) => api.list(t).catch((e) => (["shopping_favorites", "children", "child_care", "child_log", "child_contacts", "health_items", "health_docs", "recipes", "event_colors"].includes(t) ? [] : Promise.reject(e))))]);
+  const [members, ...rows] = await Promise.all([api.members(), ...TABLES.map((t) => api.list(t).catch((e) => (["shopping_favorites", "children", "child_care", "child_log", "child_contacts", "health_items", "health_docs", "recipes", "event_colors", "task_notes"].includes(t) ? [] : Promise.reject(e))))]);
   S.members = members;
   S.me = members.find((m) => m.id === S.me.id) || S.me;
   S.partner = members.find((m) => m.id !== S.me.id) || null;
@@ -937,7 +937,7 @@ function taskRow(t) {
   return `<div class="row ${t.done ? "done" : ""}" data-task="${t.id}">
     <button class="check ${t.done ? "on" : ""}" data-toggle="${t.id}" aria-label="Terminer">${t.done ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>' : ""}</button>
     <div class="main" data-edit="${t.id}"><div class="title">${t.priority === 2 ? '<span class="prio" aria-label="Important"></span>' : ""}${esc(t.title)}</div>
-      <div class="meta">${t.due_at ? `<span class="${late ? "late" : ""}">${esc(dueLabel(t.due_at))}</span> · ` : ""}${esc(personName(t.assignee_id))}${t.recurrence !== "none" ? ` · ${esc(recLabel(t.recurrence, t.rec_interval))}` : ""}${t.category === "maison" ? " · Maison" : ""}</div></div>
+      <div class="meta">${t.due_at ? `<span class="${late ? "late" : ""}">${esc(dueLabel(t.due_at))}</span> · ` : ""}${esc(personName(t.assignee_id))}${t.recurrence !== "none" ? ` · ${esc(recLabel(t.recurrence, t.rec_interval))}` : ""}${t.category === "maison" ? " · Maison" : ""}${(() => { const ns = taskNotes(t.id); if (!ns.length) return ""; const l = ns[ns.length - 1]; return `<span class="tn-meta">💬 ${ns.length} · ${esc(l.text.length > 38 ? l.text.slice(0, 37) + "…" : l.text)} <i>(${esc(noteWhen(l.created_at).split(" · ")[0].toLowerCase())})</i></span>`; })()}</div></div>
     ${canNudge ? `<button class="mini-btn" data-nudge="${t.id}" title="Lui rappeler gentiment" aria-label="Lui rappeler">${icon("bell", 18)}</button>` : ""}
   </div>`;
 }
@@ -1355,6 +1355,40 @@ async function toggleTask(t) {
   await safe(() => api.update("tasks", t.id, { done, done_at: done ? new Date().toISOString() : null, done_by: done ? S.me.id : null }), done ? "✅ Bien joué !" : null);
 }
 
+/* v4.10 : suivi des tâches (notes datées) */
+const TN_QUICK = ["📞 Appelé", "✉️ Envoyé", "⏳ En attente de réponse", "📅 Rendez-vous pris", "💶 Devis reçu", "🔁 À relancer"];
+const taskNotes = (id) => (S.task_notes || []).filter((n) => n.task_id === id).sort((a, b) => a.created_at.localeCompare(b.created_at));
+const fmtNoteDay = new Intl.DateTimeFormat("fr-FR", { weekday: "short", day: "numeric", month: "short" });
+function noteWhen(iso) {
+  const d = new Date(iso), diff = Math.round((startOfDay(new Date()) - startOfDay(d)) / 864e5);
+  const day = diff === 0 ? "Aujourd'hui" : diff === 1 ? "Hier" : fmtNoteDay.format(d) + (d.getFullYear() !== new Date().getFullYear() ? " " + d.getFullYear() : "");
+  return `${day} · ${hm(d)}`;
+}
+function notesHTML(id) {
+  const ns = taskNotes(id);
+  return ns.length ? ns.map((n) => {
+    const p = S.members.find((m) => m.id === n.created_by);
+    return `<div class="tn"><span class="tn-dot" style="background:${esc(p?.color || "#888")}"></span><div class="tn-b"><div class="tn-h"><b>${n.created_by === S.me.id ? "Moi" : esc(p?.display_name || "?")}</b><small>${esc(noteWhen(n.created_at))}</small>${n.created_by === S.me.id ? `<button type="button" class="tn-del" data-tndel="${n.id}" aria-label="Effacer">✕</button>` : ""}</div><div class="tn-t">${esc(n.text).replace(/\n/g, "<br>")}</div></div></div>`;
+  }).join("") : `<p class="hint" style="margin:4px 0 8px">Rien pour l'instant. Note ici chaque étape : appel passé, devis reçu, réponse attendue…</p>`;
+}
+function bindNotes(root, t) {
+  const box = $("#tn-list", root), ta = $("#tn-text", root);
+  const refresh = () => { box.innerHTML = notesHTML(t.id); bindDel(); };
+  const bindDel = () => $$("[data-tndel]", box).forEach((b) => (b.onclick = async () => {
+    S.task_notes = (S.task_notes || []).filter((n) => n.id !== b.dataset.tndel); refresh();
+    await safe(() => api.remove("task_notes", b.dataset.tndel));
+  }));
+  bindDel();
+  $$("[data-tnq]", root).forEach((b) => (b.onclick = () => { ta.value = (ta.value ? ta.value.trim() + " · " : "") + b.dataset.tnq + " "; ta.focus(); }));
+  $("#tn-add", root).onclick = async () => {
+    const text = ta.value.trim(); if (!text) return ta.focus();
+    ta.value = "";
+    const r = await safe(() => api.insert("task_notes", { household_id: S.household.id, task_id: t.id, text }));
+    const row = r && r.id ? r : { id: "tmp" + Date.now(), task_id: t.id, text, created_by: S.me.id, created_at: new Date().toISOString() };
+    if (!(S.task_notes ||= []).some((n) => n.id === row.id)) S.task_notes.push({ created_by: S.me.id, created_at: new Date().toISOString(), ...row });
+    refresh(); box.lastElementChild?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  };
+}
 function taskSheet(t, preset = {}) {
   const isNew = !t;
   t = t || (Object.keys(preset).length ? { ...preset, _preset: true } : null);
@@ -1382,9 +1416,16 @@ function taskSheet(t, preset = {}) {
         <label class="every" id="every" ${!t?.recurrence || t.recurrence === "none" ? 'style="visibility:hidden"' : ""}>tous les <input type="number" name="every" min="1" max="60" value="${t?.rec_interval || 1}"></label>
       </div>
       <label class="f">Notes</label><textarea name="notes" placeholder="Facultatif">${esc(t?.notes || "")}</textarea>
+      ${isNew ? "" : `<div class="tn-box">
+        <label class="f">💬 Suivi <small class="hint" style="font-weight:400">· daté, visible par vous deux</small></label>
+        <div id="tn-list">${notesHTML(t.id)}</div>
+        <div class="chips tn-quick">${TN_QUICK.map((q) => `<button type="button" data-tnq="${esc(q)}">${esc(q)}</button>`).join("")}</div>
+        <div class="tn-new"><textarea id="tn-text" rows="2" placeholder="Ex : Appelé, il passe jeudi à 14h"></textarea><button type="button" class="btn small" id="tn-add">Ajouter</button></div>
+      </div>`}
       <button class="btn" type="submit">${isNew ? "Ajouter" : "Enregistrer"}</button>
       ${isNew ? "" : `<button class="btn danger" type="button" id="del">Supprimer</button>`}
     </form>`, (root) => {
+    if (!isNew) bindNotes(root, t);
     bindSegs(root);
     const f = $("#f", root);
     if (isNew && !t?._preset) setTimeout(() => f.title.focus(), 150);
@@ -3395,7 +3436,7 @@ function checklistSheet(l) {
 /* Version 1.3 : sauvegarde, export, restauration                      */
 /* ------------------------------------------------------------------ */
 const LAST_BACKUP = "nousdeux-derniere-sauvegarde";
-const BACKUP_TABLES = ["shopping_lists", "shopping_items", "events", "tasks", "vault_items", "wishes", "special_dates", "love_notes", "checklists", "checklist_items", "schedule_blocks", "shopping_favorites", "children", "child_care", "child_log", "child_contacts", "health_items", "health_docs", "recipes"];
+const BACKUP_TABLES = ["shopping_lists", "shopping_items", "events", "tasks", "vault_items", "wishes", "special_dates", "love_notes", "checklists", "checklist_items", "schedule_blocks", "shopping_favorites", "children", "child_care", "child_log", "child_contacts", "health_items", "health_docs", "recipes", "task_notes"];
 const backupOld = () => { const d = store.get(LAST_BACKUP, null); return !d || Date.now() - new Date(d) > 30 * 864e5; };
 const backupLate = () => !api?.demo && backupOld();
 function backupLabel() { const d = store.get(LAST_BACKUP, null); return d ? `Dernière : ${ago(d)}` : "Jamais faite"; }
@@ -3502,7 +3543,7 @@ function viewBackup() {
 }
 
 function restoreSheet(data) {
-  const labels = { shopping_lists: "Listes de courses", shopping_items: "Articles", events: "Événements", tasks: "Tâches", vault_items: "Fiches du coffre", wishes: "Envies", special_dates: "Dates importantes", love_notes: "Petits mots", checklists: "Listes modèles", checklist_items: "Éléments de listes", shopping_favorites: "Achats fréquents", children: "Enfants", child_care: "Garde des enfants", child_log: "Journal des enfants", child_contacts: "Contacts utiles", health_items: "Rappels santé", health_docs: "Documents santé", recipes: "Recettes" };
+  const labels = { shopping_lists: "Listes de courses", shopping_items: "Articles", events: "Événements", tasks: "Tâches", vault_items: "Fiches du coffre", wishes: "Envies", special_dates: "Dates importantes", love_notes: "Petits mots", checklists: "Listes modèles", checklist_items: "Éléments de listes", shopping_favorites: "Achats fréquents", children: "Enfants", child_care: "Garde des enfants", child_log: "Journal des enfants", child_contacts: "Contacts utiles", health_items: "Rappels santé", health_docs: "Documents santé", recipes: "Recettes", task_notes: "Suivi des tâches" };
   openSheet(`<h3>Restaurer cette sauvegarde ?</h3>
     <p class="hint">Faite le ${esc(fmtDMY.format(new Date(data.exported_at)))} · foyer « ${esc(data.household?.name || "?")} »</p>
     <div class="card" style="box-shadow:none;background:var(--bg)">${BACKUP_TABLES.map((t) => `<div class="switch"><span>${labels[t]}</span><b>${(data.tables[t] || []).length}</b></div>`).join("")}</div>
@@ -5037,7 +5078,7 @@ window.NousDeux = { S, get api() { return api; } }; // pratique pour déboguer
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "4.9.0";
+const APP_VERSION = "4.10.0";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;
