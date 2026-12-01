@@ -1086,3 +1086,17 @@ main.screen.sw-in-r { animation: swInR .12s ease-out; }
 .f-ghost { position: fixed; z-index: 1000; pointer-events: none; transition: none; }
 .f-ghost .app-l { color: #fff; }
 .folder-ov.f-leaving .folder-box > .apps { opacity: .35; transition: opacity .15s; }
+
+/* v4.12 : ajout en une phrase */
+.qa { display: grid; gap: 8px; margin-bottom: 6px; }
+.qa-in { display: flex; align-items: center; gap: 8px; background: var(--bg); border-radius: 14px; padding: 4px 4px 4px 12px; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 45%, transparent); }
+.qa-in span { font-size: 18px; }
+.qa-in input { flex: 1; border: 0; background: none; margin: 0; padding: 12px 4px; font-size: 16px; min-width: 0; box-shadow: none; }
+.qa-prev { display: grid; gap: 2px; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 10%, transparent); font-size: 14px; }
+.qa-prev span { color: var(--text); opacity: .85; overflow-wrap: anywhere; }
+.qa-types { display: flex; gap: 6px; flex-wrap: wrap; }
+.qa-types button { border: 0; border-radius: 99px; padding: 7px 11px; font-size: 13px; background: var(--bg); color: var(--text); font-weight: 600; }
+.qa-types button.on { background: var(--accent); color: #fff; }
+.qa-types .qa-go { margin-left: auto; background: var(--accent); color: #fff; padding: 7px 16px; }
+.qa-or { margin: 4px 0 0; }
+.tn-relance { color: #E8590C; font-weight: 800; }

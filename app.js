@@ -937,7 +937,8 @@ function taskRow(t) {
   return `<div class="row ${t.done ? "done" : ""}" data-task="${t.id}">
     <button class="check ${t.done ? "on" : ""}" data-toggle="${t.id}" aria-label="Terminer">${t.done ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>' : ""}</button>
     <div class="main" data-edit="${t.id}"><div class="title">${t.priority === 2 ? '<span class="prio" aria-label="Important"></span>' : ""}${esc(t.title)}</div>
-      <div class="meta">${t.due_at ? `<span class="${late ? "late" : ""}">${esc(dueLabel(t.due_at))}</span> · ` : ""}${esc(personName(t.assignee_id))}${t.recurrence !== "none" ? ` · ${esc(recLabel(t.recurrence, t.rec_interval))}` : ""}${t.category === "maison" ? " · Maison" : ""}${(() => { const ns = taskNotes(t.id); if (!ns.length) return ""; const l = ns[ns.length - 1]; return `<span class="tn-meta">💬 ${ns.length} · ${esc(l.text.length > 38 ? l.text.slice(0, 37) + "…" : l.text)} <i>(${esc(noteWhen(l.created_at).split(" · ")[0].toLowerCase())})</i></span>`; })()}</div></div>
+      <div class="meta">${t.due_at ? `<span class="${late ? "late" : ""}">${esc(dueLabel(t.due_at))}</span> · ` : ""}${esc(personName(t.assignee_id))}${t.recurrence !== "none" ? ` · ${esc(recLabel(t.recurrence, t.rec_interval))}` : ""}${t.category === "maison" ? " · Maison" : ""}${(() => { const ns = taskNotes(t.id); if (!ns.length) return ""; const l = ns[ns.length - 1]; const wait = !t.done && /^(⏳|🔁)/.test(l.text) && Date.now() - new Date(l.created_at) > 3 * 864e5;
+        return `<span class="tn-meta">${wait ? `<b class="tn-relance">🔁 À relancer</b> ` : ""}💬 ${ns.length} · ${esc(l.text.length > 38 ? l.text.slice(0, 37) + "…" : l.text)} <i>(${esc(noteWhen(l.created_at).split(" · ")[0].toLowerCase())})</i></span>`; })()}</div></div>
     ${canNudge ? `<button class="mini-btn" data-nudge="${t.id}" title="Lui rappeler gentiment" aria-label="Lui rappeler">${icon("bell", 18)}</button>` : ""}
   </div>`;
 }
@@ -2903,9 +2904,143 @@ function folderSheet(k, editing = false) {
   new MutationObserver((_, o) => { if (!ov.isConnected) { document.removeEventListener("pointermove", move); document.removeEventListener("pointerup", up); document.removeEventListener("pointercancel", up); o.disconnect(); } }).observe(document.body, { childList: true });
   $$("[data-app]", ov).forEach((b) => (b.onclick = (e) => { if (editing) return e.preventDefault(); ov.remove(); openApp(b.dataset.app); }));
 }
+/* ------------------------------------------------------------------ */
+/* v4.12 : ajout « en une phrase » — l'appli devine événement, tâche ou courses */
+/* ------------------------------------------------------------------ */
+const QA_JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
+const QA_MOIS = ["janv", "fevr", "mars", "avr", "mai", "juin", "juil", "aout", "sept", "oct", "nov", "dec"];
+const QA_VERBES = /^(appeler|rappeler|acheter|payer|envoyer|prendre|reserver|faire|nettoyer|ranger|reparer|remplir|chercher|aller chercher|deposer|recuperer|penser a|ne pas oublier|contacter|ecrire|commander|preparer|laver|changer|verifier|inscrire|resilier|renouveler|imprimer|sortir|trier|vider|passer|regler|demander|repondre|signer|scanner|poster|rendre|ramener|emmener|planter|tondre|arroser|organiser|telephoner|relancer|finir|terminer|installer|monter|demonter|jeter|donner|vendre|rembourser|declarer|mettre)\b/;
+function qaProducts(text) {
+  // « pain lait œufs » → 3 produits connus ; « pain, jambon de pays » → liste séparée par des virgules
+  const t = text.replace(/^(courses?|a acheter|acheter)\s*:?\s*/i, "");
+  if (/[,;\n+]| et /.test(t)) return t.split(/\s*(?:[,;\n+]| et )\s*/).map((x) => x.trim()).filter(Boolean).map(fixName);
+  const w = normProd(t).split(" ").filter((x) => x && !["du", "de", "des", "le", "la", "les", "un", "une", "d"].includes(x));
+  const out = [];
+  for (let i = 0; i < w.length; ) {
+    let hit = null;
+    for (let n = Math.min(4, w.length - i); n >= 1 && !hit; n--) {
+      const k = w.slice(i, i + n).join(" ");
+      const p = PROD_MAP.get(k) || PROD.find((q) => singKey(q.k) === singKey(k)) || (PROD_ALIAS[k] && { n: PROD_ALIAS[k] });
+      if (p) hit = { n: p.n, len: n };
+    }
+    if (!hit) return null;
+    out.push(hit.n); i += hit.len;
+  }
+  return out.length ? out : null;
+}
+function qaParse(raw) {
+  const text = raw.trim(); if (!text) return null;
+  // « 15/12 » ou « 15.12.2026 » : on protège la date avant de simplifier le texte
+  const t2 = text.replace(/[’']/g, " ").replace(/(^|\s)(\d{1,2})[/.](\d{1,2})(?:[/.](\d{2,4}))?(?=\s|$|,)/g, (_, sp, a, b, c) => `${sp}dt${a}x${b}${c ? "x" + c : ""}`);
+  let n = " " + normProd(t2) + " ", date = null, time = null;
+  const today = startOfDay(new Date());
+  const cut = (re) => { n = n.replace(re, " "); };
+  // l'heure : 14h, 14h30, 14:30, midi
+  let m = n.match(/ (?:a |vers )?(\d{1,2})\s*(?:h|:)\s*(\d{2})? /);
+  if (m && +m[1] < 24) { time = `${String(+m[1]).padStart(2, "0")}:${m[2] || "00"}`; cut(m[0]); }
+  else if (/ (a )?midi /.test(n)) { time = "12:00"; cut(/ (a )?midi /); }
+  if (/ ce soir /.test(n)) { date = today; if (!time) time = "19:00"; cut(/ ce soir /); }
+  if (/ ce matin /.test(n)) { date = today; if (!time) time = "09:00"; cut(/ ce matin /); }
+  // le jour
+  if (/ apres demain /.test(n)) { date = addDays(today, 2); cut(/ apres demain /); }
+  else if (/ demain /.test(n)) { date = addDays(today, 1); cut(/ demain /); }
+  else if (/ aujourd ?hui /.test(n)) { date = today; cut(/ aujourd ?hui /); }
+  if (!date && (m = n.match(/ dans (\d+) (jours?|semaines?) /))) { date = addDays(today, +m[1] * (m[2].startsWith("semaine") ? 7 : 1)); cut(m[0]); }
+  if (!date && / (la )?semaine prochaine /.test(n)) { date = addDays(mondayOf(today), 7); cut(/ (la )?semaine prochaine /); }
+  if (!date && (m = n.match(/ (?:le )?dt(\d{1,2})x(\d{1,2})(?:x(\d{2,4}))? /))) {
+    let y = m[3] ? (+m[3] < 100 ? 2000 + +m[3] : +m[3]) : today.getFullYear();
+    let d = new Date(y, +m[2] - 1, +m[1]); if (!m[3] && d < today) d = new Date(y + 1, +m[2] - 1, +m[1]);
+    date = d; cut(m[0]);
+  }
+  if (!date && (m = n.match(/ (?:le )?(\d{1,2}) (janv\w*|fevr\w*|mars|avr\w*|mai|juin|juil\w*|aout|sept\w*|oct\w*|nov\w*|dec\w*)(?: (\d{4}))? /))) {
+    const mo = QA_MOIS.findIndex((x) => m[2].startsWith(x)); let y = m[3] ? +m[3] : today.getFullYear();
+    let d = new Date(y, mo, +m[1]); if (!m[3] && d < today) d = new Date(y + 1, mo, +m[1]);
+    date = d; cut(m[0]);
+  }
+  if (!date && (m = n.match(/ (?:ce |le )?(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)( prochain)? /))) {
+    const dow = QA_JOURS.indexOf(m[1]); let k = (dow - today.getDay() + 7) % 7; if (k === 0) k = 7;
+    date = addDays(today, k); cut(m[0]);
+  }
+  if (!date && (m = n.match(/ le (\d{1,2}) /)) && +m[1] >= 1 && +m[1] <= 31) {
+    let d = new Date(today.getFullYear(), today.getMonth(), +m[1]); if (d < today) d = new Date(today.getFullYear(), today.getMonth() + 1, +m[1]);
+    date = d; cut(m[0]);
+  }
+  // « samedi soir », « jeudi matin », « mardi aprem » (sans heure précise)
+  if (/ soir /.test(n)) { if (!time) time = "19:00"; cut(/ soir /); }
+  if (/ matin /.test(n)) { if (!time) time = "09:00"; cut(/ matin /); }
+  if (/ (aprem|apres midi) /.test(n)) { if (!time) time = "14:00"; cut(/ (aprem|apres midi) /); }
+  if (time && !date) date = today; // « 18h piscine » = aujourd'hui
+  // pour qui
+  let owner = "auto";
+  const pn = S.partner ? normProd(S.partner.display_name) : null;
+  if (pn && new RegExp(` pour ${pn} `).test(n)) { owner = S.partner.id; cut(new RegExp(` pour ${pn} `)); }
+  else if (/ pour moi /.test(n)) { owner = S.me.id; cut(/ pour moi /); }
+  else if (/ (pour )?(nous( deux)?|ensemble) /.test(n)) { owner = null; cut(/ (pour )?(nous( deux)?|ensemble) /); }
+  // le titre : on retire du texte d'origine les mots consommés, en gardant majuscules et accents
+  const keep = new Set(n.trim().split(" ").filter(Boolean));
+  let title = text.split(/\s+/).filter((w) => keep.has(normProd(w.replace(/[’']/g, " ")).split(" ")[0]) || /[^\p{L}\p{N}]/u.test(w) && keep.has(normProd(w))).join(" ").replace(/\s+(a|à|le|pour)$/i, "").trim();
+  if (!title) title = text;
+  title = title.charAt(0).toUpperCase() + title.slice(1);
+  const nt = normProd(text);
+  let type;
+  if (/^(courses?|a acheter|acheter)\b/.test(nt) && !date) type = "shop";
+  else if (/^(tache|todo|a faire)\b/.test(nt)) { type = "task"; title = title.replace(/^(tâche|tache|todo|à faire|a faire)\s*:?\s*/i, ""); }
+  else if (QA_VERBES.test(nt)) type = "task";
+  else if (date) type = "event";
+  else type = qaProducts(text) ? "shop" : "task";
+  const items = qaProducts(text) || text.replace(/^(courses?|à acheter|a acheter|acheter)\s*:?\s*/i, "").split(/\s*[,;\n]\s*/).filter(Boolean).map(fixName);
+  return { type, title: title.charAt(0).toUpperCase() + title.slice(1), date, time, owner, items };
+}
+const fmtQA = new Intl.DateTimeFormat("fr-FR", { weekday: "short", day: "numeric", month: "short" });
+const qaH = (t) => { const [h, m] = t.split(":"); return `${+h}h${m === "00" ? "" : m}`; };
+function qaPreview(q) {
+  if (!q) return "";
+  const who = (o, def) => { const v = o === "auto" ? def : o; return v === null ? "Nous deux" : v === S.me.id ? "Moi" : personName(v); };
+  if (q.type === "shop") return `<b>🛒 ${q.items.length} course${q.items.length > 1 ? "s" : ""}</b><span>${esc(q.items.join(" · "))}</span>`;
+  const when = q.date ? `${fmtQA.format(q.date)}${q.time ? " · " + qaH(q.time) : q.type === "event" ? " · toute la journée" : ""}` : q.type === "event" ? "aujourd'hui · toute la journée" : "sans date";
+  return q.type === "event" ? `<b>📅 Événement</b><span>${esc(q.title)} · ${esc(when)} · ${esc(who(q.owner, null))}</span>`
+    : `<b>📝 Tâche</b><span>${esc(q.title)} · ${esc(when)} · ${esc(who(q.owner, S.me.id))}</span>`;
+}
+async function qaSave(q) {
+  if (q.type === "shop") {
+    const lid = S.listId || [...S.shopping_lists].sort((a, c) => a.position - c.position)[0]?.id;
+    if (!lid) return toast("Crée d'abord une liste de courses");
+    for (const name of q.items) { bumpFrequent(name); await safe(() => api.insert("shopping_items", { household_id: S.household.id, list_id: lid, name, qty: null, category: guessRayon(name), checked: false })); }
+    return toast(`🛒 ${q.items.length > 1 ? q.items.length + " courses ajoutées" : q.items[0] + " ajouté aux courses"}`);
+  }
+  const d = q.date || startOfDay(new Date());
+  if (q.type === "event") {
+    const allDay = !q.time;
+    const row = { household_id: S.household.id, title: q.title, start_at: fromInputs(ymd(d), q.time || "08:00"), end_at: null, all_day: allDay, owner_id: q.owner === "auto" ? null : q.owner, location: null, notes: null, reminded: false, countdown: false,
+      remind_minutes: allDay ? null : (S.me.remind_default ?? null) };
+    return safe(() => api.insert("events", row), `📅 ${q.title} · ${fmtQA.format(d)}${q.time ? " " + qaH(q.time) : ""}`);
+  }
+  const row = { household_id: S.household.id, title: q.title, assignee_id: q.owner === "auto" ? S.me.id : q.owner, due_at: q.date ? fromInputs(ymd(q.date), q.time) : null, priority: 1, recurrence: "none", rec_interval: 1, notes: null, remind_sent: false, category: null, done: false };
+  return safe(() => api.insert("tasks", row), `📝 Tâche ajoutée${q.date ? " · " + fmtQA.format(q.date) : ""}`);
+}
+function quickHTML() {
+  return `<div class="qa"><div class="qa-in"><span>✨</span><input id="qa-text" autocomplete="off" enterkeyhint="done" placeholder="Ex : dentiste Côme jeudi 14h · pain lait œufs · appeler le garage demain"></div>
+    <div class="qa-prev" id="qa-prev" hidden></div>
+    <div class="qa-types" id="qa-types" hidden><button type="button" data-qt="event">📅 Événement</button><button type="button" data-qt="task">📝 Tâche</button><button type="button" data-qt="shop">🛒 Courses</button><button type="button" class="qa-go" id="qa-go">Ajouter</button></div></div>`;
+}
+function bindQuick(root, done) {
+  const inp = $("#qa-text", root), prev = $("#qa-prev", root), types = $("#qa-types", root);
+  let q = null, forced = null;
+  const upd = () => {
+    q = qaParse(inp.value); if (q && forced) q.type = forced;
+    prev.hidden = types.hidden = !q; prev.innerHTML = qaPreview(q);
+    $$("[data-qt]", root).forEach((b) => b.classList.toggle("on", q && b.dataset.qt === q.type));
+  };
+  inp.addEventListener("input", () => { forced = null; upd(); });
+  $$("[data-qt]", root).forEach((b) => (b.onclick = () => { forced = b.dataset.qt; upd(); inp.focus(); }));
+  const go = async () => { if (!q) return; const x = q; inp.value = ""; forced = null; upd(); done?.(); await qaSave(x); };
+  $("#qa-go", root).onclick = go;
+  inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); go(); } });
+}
 function addSheet() {
   const opts = [["ev", "cal", "Événement", "#FF3B30"], ["task", "check", "Tâche", "#0A84FF"], ["shop", "cart", "Course", "#34C759"], ["mot", "note", "Message", "#30B0C7"], ["sante", "health", "Rappel santé", "#FF2D55"], ["recette", "book", "Recette", "#FF9500"]];
-  openSheet(`<h3>Ajouter</h3><div class="apps in sheet-apps">${opts.map(([k, i, l, c]) => `<button class="app" data-add="${k}"><span class="app-ic" style="background:${c}">${icon(i, 28, 2)}</span><span class="app-l dark">${l}</span></button>`).join("")}</div>`, (r) => {
+  openSheet(`<h3>Ajouter</h3>${quickHTML()}<p class="hint qa-or">ou choisis :</p><div class="apps in sheet-apps">${opts.map(([k, i, l, c]) => `<button class="app" data-add="${k}"><span class="app-ic" style="background:${c}">${icon(i, 28, 2)}</span><span class="app-l dark">${l}</span></button>`).join("")}</div>`, (r) => {
+    bindQuick(r, closeSheet); setTimeout(() => $("#qa-text", r)?.focus(), 200);
     $$("[data-add]", r).forEach((b) => (b.onclick = () => {
       const k = b.dataset.add; closeSheet();
       setTimeout(() => {
@@ -5103,6 +5238,7 @@ function runAction() {
   }
   if (a === "course") { if (location.hash !== "#courses") location.hash = "courses"; return focus("#add-item"); }
   if (a === "event") return eventSheet(null);
+  if (a === "ajout") return addSheet();
   if (a === "recap") { location.hash = "recap"; return; }
   if (a === "mot") { if (location.hash !== "#mots") location.hash = "mots"; return focus("#note"); }
   if ((a === "recupere" || a === "depose") && curKid()) return careSheet(curKid(), a, today, true);
@@ -5148,7 +5284,7 @@ window.NousDeux = { S, get api() { return api; } }; // pratique pour déboguer
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "4.11.1";
+const APP_VERSION = "4.12.0";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;

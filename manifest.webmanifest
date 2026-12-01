@@ -56,16 +56,17 @@
       ]
     },
     {
-      "name": "Nouvel événement",
-      "short_name": "Événement",
-      "url": "./?a=event#agenda",
+      "name": "Ajouter en une phrase",
+      "short_name": "Ajouter",
+      "url": "./?a=ajout#accueil",
       "icons": [
         {
           "src": "icons/raccourci-agenda.png",
           "sizes": "192x192",
           "type": "image/png"
         }
-      ]
+      ],
+      "description": "Événement, tâche ou courses : écris, l'appli devine"
     },
     {
       "name": "Écrire un petit mot",
