@@ -762,6 +762,7 @@ function sober(html) {
   return html.replace(/(<(h1|h2|h3)\b[^>]*>|<div class="group-title[^"]*"[^>]*>)([^<]*)/g, (m, open, _t, txt) => open + txt.replace(EMOJI_LEAD, ""));
 }
 function render() {
+  ACT = null;
   const r = route();
   const y = window.scrollY;
   const keepScroll = render.last === r;
@@ -1022,7 +1023,7 @@ function viewHome() {
         <a class="tile2" href="#taches"><span class="tt"><span style="color:#2E9E62">${icon("check", 22, 2)}</span><b>${mineOpen.length}</b></span><span class="tl">Pour toi</span><small>${esc(mineOpen[0]?.title || (partnerCount ? partnerCount + " pour " + (S.partner?.display_name || "l'autre") : "Rien en attente"))}</small></a></div>`;
     },
     semaine: () => {
-      const up = allEvents().filter((e) => new Date(e.start_at) > endToday && new Date(e.start_at) < addDays(startOfDay(now), 8)).sort((a, b) => a.start_at.localeCompare(b.start_at)).slice(0, 5);
+      const up = allEvents().filter((e) => new Date(e.start_at) > endToday && new Date(e.start_at) < addDays(startOfDay(now), 8) && !isActivity(e)).sort((a, b) => a.start_at.localeCompare(b.start_at)).slice(0, 5);
       return up.length ? `<div class="sect"><h2>À venir</h2><a href="#agenda">Agenda</a></div><div class="card list">${up.map((e) => eventRow(e, true)).join("")}</div>` : "";
     },
     courses: () => {
@@ -1221,6 +1222,32 @@ const EV_COLORS = [["#D50000", "Tomate"], ["#E67C73", "Flamant"], ["#F4511E", "M
 const evKey = (t) => String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim().toLowerCase();
 const colorRule = (title) => { const k = evKey(title); return k ? (S.event_colors || []).find((r) => r.key === k) : null; };
 const evColor = (e) => colorRule(e.title)?.color || personColor(e.owner_id);
+// Rendez-vous ou activité (et pour qui), retenu pour tous les événements du même nom
+async function setKindRule(title, patch, msg) {
+  const k = evKey(title); if (!k) return;
+  const ex = colorRule(title);
+  if (ex) await safe(() => api.update("event_colors", ex.id, patch), msg);
+  else await safe(() => api.insert("event_colors", { household_id: S.household.id, key: k, label: title.trim(), color: null, ...patch }), msg);
+}
+function kindHTML(ev) {
+  const r = colorRule(ev.title), act = isActivity(ev), auto = !r?.kind, w = r?.who || (ev.owner_id ? ev.owner_id : "both");
+  return `<label class="f">C'est…</label>
+    <div class="seg" id="ev-kind"><button type="button" data-kind="rdv" class="${!act ? "on" : ""}">📅 Rendez-vous</button><button type="button" data-kind="activite" class="${act ? "on" : ""}">🎨 Activité du planning</button></div>
+    <p class="hint">${auto ? (act ? "Reconnu tout seul : il revient chaque semaine le même jour." : "Ponctuel : affiché comme un rendez-vous.") : "Choisi à la main pour tous les « " + esc(ev.title) + " »."} Une activité s'affiche dans le Planning et ne compte pas comme un rendez-vous dans les récaps.</p>
+    <div id="ev-who" ${act ? "" : "hidden"}><label class="f">Pour qui, dans le planning ?</label>
+    <div class="seg">${[[S.me.id, "Moi"], ...(S.partner ? [[S.partner.id, S.partner.display_name]] : []), ["both", "Nous deux"]].map(([v, l]) => `<button type="button" data-who="${v}" class="${w === v ? "on" : ""}">${esc(l)}</button>`).join("")}</div></div>`;
+}
+function bindKind(root, ev) {
+  $$("[data-kind]", root).forEach((b) => (b.onclick = async () => {
+    $$("[data-kind]", root).forEach((x) => x.classList.toggle("on", x === b));
+    $("#ev-who", root).hidden = b.dataset.kind !== "activite";
+    await setKindRule(ev.title, { kind: b.dataset.kind }, b.dataset.kind === "activite" ? `🎨 « ${ev.title} » va dans le Planning` : `📅 « ${ev.title} » est un rendez-vous`);
+  }));
+  $$("[data-who]", root).forEach((b) => (b.onclick = async () => {
+    $$("[data-who]", root).forEach((x) => x.classList.toggle("on", x === b));
+    await setKindRule(ev.title, { who: b.dataset.who, kind: "activite" }, `🎨 « ${ev.title} » : ${b.textContent}`);
+  }));
+}
 const sameName = (title) => { const k = evKey(title); return allEvents().filter((e) => evKey(e.title) === k).length; };
 function paletteHTML(title, cur) {
   return `<div class="ev-pal">${EV_COLORS.map(([c, n]) => `<button type="button" data-col="${c}" title="${n}" class="${cur === c ? "on" : ""}" style="--c:${c}"></button>`).join("")}<button type="button" data-col="" title="Couleur de la personne" class="none ${cur ? "" : "on"}">✕</button></div>`;
@@ -1228,7 +1255,7 @@ function paletteHTML(title, cur) {
 async function setColorRule(title, color) {
   const k = evKey(title); if (!k) return toast("✏️ Écris d'abord le titre");
   const ex = colorRule(title), n = sameName(title), lab = `« ${title.trim()} »`;
-  if (!color) { if (ex) await safe(() => api.remove("event_colors", ex.id), `Couleur retirée : ${lab} reprend la couleur de la personne`); return; }
+  if (!color) { if (ex) await safe(() => ex.kind || ex.who ? api.update("event_colors", ex.id, { color: null }) : api.remove("event_colors", ex.id), `Couleur retirée : ${lab} reprend la couleur de la personne`); return; }
   if (ex) await safe(() => api.update("event_colors", ex.id, { color, label: title.trim() }), `🎨 ${n > 1 ? `Les ${n} ${lab}` : lab} changent de couleur`);
   else await safe(() => api.insert("event_colors", { household_id: S.household.id, key: k, label: title.trim(), color }), `🎨 ${n > 1 ? `Les ${n} ${lab}` : `${lab} et les prochains du même nom`} en couleur`);
 }
@@ -1245,8 +1272,10 @@ function extSheet(ev) {
     <p class="hint">${esc(fmtDay.format(d))}${ev.all_day ? "" : " · " + hm(d)}${ev.end_at && !ev.all_day ? " → " + hm(new Date(ev.end_at)) : ""}${ev.location ? `<br>📍 ${esc(ev.location)}` : ""}<br>${ev.shared ? "💞 Agenda commun (Google)" : `🔒 Agenda perso de ${esc(personName(ev.owner_id))}`}</p>
     <label class="f">Couleur${n > 1 ? ` · s'applique aux ${n} « ${esc(ev.title)} »` : ""}</label>${paletteHTML(ev.title, colorRule(ev.title)?.color)}
     <p class="hint">Les prochains « ${esc(ev.title)} » prendront aussi cette couleur, pour vous deux. Pour modifier l'événement lui-même, passe par ${ev.shared || ev.owner_id === S.me.id ? "Google Agenda" : "son agenda"}.</p>
+    ${ev.all_day ? "" : kindHTML(ev)}
     <button class="btn ghost" type="button" id="close">Fermer</button>`, (root) => {
     bindPalette(root, () => ev.title);
+    if (!ev.all_day) bindKind(root, ev);
     $("#close", root).onclick = closeSheet;
   });
 }
@@ -1262,7 +1291,7 @@ function eventSheet(ev, defaultDay, preset = {}) {
     <h3>${isNew ? "Nouvel événement" : "Modifier l'événement"}</h3>
     <form id="f">
       <label class="f">Titre</label><input name="title" required value="${esc(ev?.title || "")}" placeholder="Ex : Rendez-vous chez le notaire">
-      <label class="f">Couleur <small class="hint" style="font-weight:400">· pour tous les événements du même nom</small></label>${paletteHTML(ev?.title || "", colorRule(ev?.title)?.color)}
+      <label class="f">Couleur <small class="hint" style="font-weight:400">· pour tous les événements du même nom</small></label>${paletteHTML(ev?.title || "", colorRule(ev?.title)?.color)}${ev && !ev.all_day ? kindHTML(ev) : ""}
       <label class="f">Pour qui ?</label>${segHTML("who", whoOptions(), who)}
       <label class="f">Date</label><input type="date" name="date" required value="${ymd(d)}">
       <div class="switch"><span>Toute la journée</span><input type="checkbox" name="all_day" ${ev?.all_day ? "checked" : ""}></div>
@@ -1283,6 +1312,7 @@ function eventSheet(ev, defaultDay, preset = {}) {
     f.all_day.onchange = () => ($("#times", root).style.display = f.all_day.checked ? "none" : "");
     if (isNew) setTimeout(() => f.title.focus(), 150);
     bindPalette(root, () => f.title.value);
+    if (ev && !ev.all_day && $("#ev-kind", root)) bindKind(root, ev);
     f.title.addEventListener("change", () => { const c = colorRule(f.title.value)?.color || ""; $$("[data-col]", root).forEach((x) => x.classList.toggle("on", x.dataset.col === c)); });
     f.onsubmit = async (e) => {
       e.preventDefault();
@@ -2371,7 +2401,7 @@ function recapData() {
   const notes = (S.love_notes || []).filter((n) => n.from_id !== S.me.id && !n.read_at);
   const lists = (S.checklists || []).map((l) => { const it = (S.checklist_items || []).filter((i) => i.checklist_id === l.id); return { l, d: it.filter((i) => i.checked).length, n: it.length }; }).filter((x) => x.d > 0 && x.d < x.n);
   // ---- semaine qui vient
-  const evs = (from, to) => allEvents().filter((e) => inR(new Date(e.start_at), from, to)).sort((a, b) => a.start_at.localeCompare(b.start_at));
+  const evs = (from, to) => allEvents().filter((e) => inR(new Date(e.start_at), from, to) && !isActivity(e)).sort((a, b) => a.start_at.localeCompare(b.start_at));
   const evNext = evs(N, E), evPrev = evs(P, N);
   const days = [...Array(7)].map((_, i) => addDays(N, i));
   const people = [S.me, S.partner].filter(Boolean);
@@ -2800,8 +2830,8 @@ function dockSheet() {
 }
 function viewSpring() {
   const now = new Date();
-  const nextEv = allEvents().filter((e) => new Date(e.start_at) >= (e.all_day ? startOfDay(now) : now)).sort((a, b) => a.start_at.localeCompare(b.start_at))[0];
-  const todayEv = allEvents().filter((e) => sameDay(e.start_at, now) && (e.all_day || new Date(e.start_at) >= now)).sort((a, b) => a.start_at.localeCompare(b.start_at));
+  const nextEv = allEvents().filter((e) => new Date(e.start_at) >= (e.all_day ? startOfDay(now) : now) && !isActivity(e)).sort((a, b) => a.start_at.localeCompare(b.start_at))[0];
+  const todayEv = allEvents().filter((e) => sameDay(e.start_at, now) && (e.all_day || new Date(e.start_at) >= now) && !isActivity(e)).sort((a, b) => a.start_at.localeCompare(b.start_at));
   const other = S.partner;
   const otherSt = other && (S.schedule_blocks || []).length ? nowStatus(other.id) : "";
   const k0 = kids()[0];
@@ -4122,8 +4152,41 @@ function occurs(b, date) {
   if (b.on_date) return b.on_date === k;
   return (b.weekdays || []).map(Number).includes(date.getDay()) && weekOk(b.every_weeks, b.anchor_date, date) && !(b.skip_dates || []).includes(k);
 }
+/* v4.13 : les activités de l'agenda (Orchestre le mercredi…) vont dans le Planning, pas dans les rendez-vous */
+let ACT = null; // calculé une fois par affichage
+function actIndex() {
+  if (ACT) return ACT;
+  const byKey = new Map();
+  for (const e of allEvents()) { if (e.all_day || e.sd) continue; const k = evKey(e.title); if (!k) continue; (byKey.get(k) || byKey.set(k, []).get(k)).push(e); }
+  ACT = { byKey, cache: new Map() };
+  return ACT;
+}
+function isActivity(e) {
+  if (!e || e.all_day || e.sd) return false;
+  const rule = colorRule(e.title);
+  if (rule?.kind === "activite") return true;
+  if (rule?.kind === "rdv") return false;
+  const k = evKey(e.title), d = new Date(e.start_at), A = actIndex(), ck = k + "|" + d.getDay() + "|" + ymd(d);
+  if (A.cache.has(ck)) return A.cache.get(ck);
+  // même titre, même jour de la semaine, au moins 3 fois sur ± 9 semaines → c'est une activité régulière
+  const n = (A.byKey.get(k) || []).filter((x) => { const xd = new Date(x.start_at); return xd.getDay() === d.getDay() && Math.abs(xd - d) <= 63 * 864e5; }).length;
+  A.cache.set(ck, n >= 3); return n >= 3;
+}
+function actWho(e) {
+  const w = colorRule(e.title)?.who;
+  if (w === "both") return null; if (w) return w;
+  return e.owner_id ?? null; // agenda commun : pour les deux
+}
+function agendaBlocks(pid, date) {
+  return allEvents().filter((e) => sameDay(e.start_at, date) && isActivity(e) && (actWho(e) === null || actWho(e) === pid)).map((e) => {
+    const d0 = new Date(e.start_at), st = d0.getHours() * 60 + d0.getMinutes();
+    const en = e.end_at ? Math.max(st + 15, new Date(e.end_at).getHours() * 60 + new Date(e.end_at).getMinutes() || 1440) : st + 60;
+    return { id: "ev:" + (e.ext ? "x" : "") + e.id, profile_id: pid, kind: "activite", label: e.title, start_min: st, end_min: Math.min(1440, en), away: true,
+      weekdays: [d0.getDay()], every_weeks: 1, on_date: null, exception_of: null, cancelled: false, fromAgenda: true, ev: e };
+  });
+}
 function dayBlocks(pid, date) {
-  return (S.schedule_blocks || []).filter((b) => b.profile_id === pid && occurs(b, date)).sort((a, b) => a.start_min - b.start_min || b.end_min - a.end_min);
+  return [...(S.schedule_blocks || []).filter((b) => b.profile_id === pid && occurs(b, date)), ...agendaBlocks(pid, date)].sort((a, b) => a.start_min - b.start_min || b.end_min - a.end_min);
 }
 function mergeIntervals(list) {
   const out = [];
@@ -4200,7 +4263,7 @@ function viewPlanning() {
   const together = togetherIntervals(day);
   const col = (p) => {
     const bl = dayBlocks(p.id, day);
-    const evs = S.events.filter((e) => !e.all_day && sameDay(e.start_at, day) && (e.owner_id == null || e.owner_id === p.id));
+    const evs = S.events.filter((e) => !e.all_day && sameDay(e.start_at, day) && (e.owner_id == null || e.owner_id === p.id) && !isActivity(e));
     // créneaux qui se chevauchent : affichés côte à côte
     const lanes = []; const pos = new Map();
     for (const b of bl) { let i = lanes.findIndex((end) => end <= b.start_min); if (i < 0) { i = lanes.length; lanes.push(0); } lanes[i] = b.end_min; pos.set(b.id, i); }
@@ -4216,7 +4279,7 @@ function viewPlanning() {
         const st = Math.max(b.start_min, h0 * 60), en = Math.min(b.end_min, h1 * 60); if (en <= st) return "";
         const i = pos.get(b.id), top = Math.max((st - h0 * 60) * PX, laneBottom[i] || 0);
         const hh = Math.max(17, (en - h0 * 60) * PX - top); laneBottom[i] = top + hh;
-        return `<div class="pblock k-${esc(b.kind)} ${b.away ? "" : "home"} ${hh < 30 ? "thin" : ""} ${b.exception_of ? "exc" : ""} ${b.cancelled ? "cancel" : ""}" data-blk="${b.id}" title="${b.exception_of ? "Changement exceptionnel" : ""}" style="top:${top}px;height:${hh - 2}px;left:${(i / n) * 100}%;width:calc(${100 / n}% - 3px);--c:${color}">
+        return `<div class="pblock k-${esc(b.kind)} ${b.fromAgenda ? "from-ag" : ""} ${b.away ? "" : "home"} ${hh < 30 ? "thin" : ""} ${b.exception_of ? "exc" : ""} ${b.cancelled ? "cancel" : ""}" data-blk="${b.id}" title="${b.exception_of ? "Changement exceptionnel" : ""}" style="top:${top}px;height:${hh - 2}px;left:${(i / n) * 100}%;width:calc(${100 / n}% - 3px);--c:${color}">
           <b>${b.exception_of ? '<i class="exc-ic">⚡</i>' : ""}${b.cancelled ? "Annulé · " : `<time>${minLabel(b.start_min)}</time> `}<span class="kic">${ic}</span>${esc(b.label)}${hh < 30 && !b.cancelled ? ` <small>→ ${minLabel(b.end_min)}</small>` : ""}</b>${hh >= 30 && !b.cancelled ? `<small>→ ${minLabel(b.end_min)}${b.weekdays ? " · " + rythme(b.every_weeks) : b.exception_of ? " · exceptionnel" : ""}</small>` : ""}${hh >= 44 && b.note ? `<small>${esc(b.note)}</small>` : ""}</div>`; }).join("")}
     </div>`;
   };
@@ -4255,6 +4318,7 @@ function viewPlanning() {
       $$(".pcol", root).forEach((c) => (c.onclick = (e) => {
         const blk = e.target.closest("[data-blk]");
         if (c.dataset.col !== S.me.id) { if (blk) toast(`C'est le planning de ${S.partner?.display_name || "l'autre"} : il se modifie depuis son téléphone.`); return; }
+        if (blk && blk.dataset.blk.startsWith("ev:")) { const ab = [...dayBlocks(S.me.id, day), ...(S.partner ? dayBlocks(S.partner.id, day) : [])].find((b) => b.id === blk.dataset.blk); if (ab) return ab.ev.ext ? extSheet(ab.ev) : eventSheet(ab.ev); }
         if (blk) { const bb = S.schedule_blocks.find((b) => b.id === blk.dataset.blk); return bb?.exception_of ? excSheet(day, bb) : blockSheet(bb, { date: day }); }
         const y = e.clientY - c.getBoundingClientRect().top;
         const start = Math.min(1425, h0 * 60 + Math.floor(y / PX / 15) * 15);
@@ -5284,7 +5348,7 @@ window.NousDeux = { S, get api() { return api; } }; // pratique pour déboguer
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "4.12.0";
+const APP_VERSION = "4.13.0";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;
