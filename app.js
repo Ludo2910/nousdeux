@@ -599,9 +599,60 @@ function openSheet(html, onMount) {
   ov.innerHTML = `<div class="sheet" role="dialog"><div class="grab"></div>${html}</div>`;
   ov.addEventListener("click", (e) => { if (e.target === ov) closeSheet(); });
   $("#sheet-root").append(ov);
+  lockScroll(true);
+  fitViewport(ov);
+  bindSheetDrag(ov, ov.querySelector(".sheet"));
   onMount?.(ov.querySelector(".sheet"));
 }
-function closeSheet() { $("#sheet-root").innerHTML = ""; }
+function closeSheet() { $("#sheet-root").innerHTML = ""; lockScroll(false); }
+/* v4.15.2 : fenêtres qui défilent et se ferment en glissant vers le bas, y compris sur iPhone */
+// iPhone : sans ça, le doigt fait défiler la page derrière au lieu de la fenêtre
+function lockScroll(on) {
+  const b = document.body;
+  if (on && !b.classList.contains("sheet-open")) {
+    b.dataset.sy = String(window.scrollY); b.classList.add("sheet-open"); b.style.top = `-${window.scrollY}px`;
+  } else if (!on && b.classList.contains("sheet-open")) {
+    const y = +b.dataset.sy || 0; b.classList.remove("sheet-open"); b.style.top = ""; window.scrollTo(0, y);
+  }
+}
+// iPhone : quand le clavier s'ouvre, la fenêtre reste dans la partie visible de l'écran
+function fitViewport(ov) {
+  const vv = window.visualViewport; if (!vv) return;
+  const f = () => { if (!ov.isConnected) { vv.removeEventListener("resize", f); vv.removeEventListener("scroll", f); return; } ov.style.height = vv.height + "px"; ov.style.top = vv.offsetTop + "px"; };
+  vv.addEventListener("resize", f); vv.addEventListener("scroll", f); f();
+}
+// Glisser la fenêtre vers le bas pour la fermer (depuis la poignée, ou quand elle est déjà tout en haut)
+function bindSheetDrag(ov, sh) {
+  if (!sh || innerWidth >= 900) return;
+  let y0 = 0, x0 = 0, dy = 0, t0 = 0, on = false, maybe = false;
+  sh.addEventListener("touchstart", (e) => {
+    if (e.touches.length !== 1 || e.target.closest("input, textarea, select, .ev-pal, .apps.editing")) { maybe = false; return; }
+    y0 = e.touches[0].clientY; x0 = e.touches[0].clientX; t0 = Date.now(); dy = 0; on = false;
+    maybe = sh.scrollTop <= 0 || !!e.target.closest(".grab");
+  }, { passive: true });
+  sh.addEventListener("touchmove", (e) => {
+    if (!maybe) return;
+    const d = e.touches[0].clientY - y0;
+    if (!on) {
+      if (d < 0 || Math.abs(e.touches[0].clientX - x0) > Math.abs(d)) { maybe = false; return; } // on monte ou on glisse de côté : défilement normal
+      if (d < 8) return;
+      on = true; sh.style.transition = "none";
+    }
+    dy = Math.max(0, d);
+    if (e.cancelable) e.preventDefault();
+    sh.style.transform = `translateY(${dy}px)`;
+    ov.style.background = `rgba(10, 12, 25, ${0.45 * Math.max(0, 1 - dy / 400)})`;
+  }, { passive: false });
+  const end = () => {
+    if (!on) { maybe = false; return; }
+    on = maybe = false;
+    const fast = dy > 50 && Date.now() - t0 < 250;
+    sh.style.transition = "transform .2s ease";
+    if (dy > 120 || fast) { sh.style.transform = "translateY(100%)"; setTimeout(() => { if (ov.isConnected) closeSheet(); }, 180); }
+    else { sh.style.transform = ""; ov.style.background = ""; }
+  };
+  sh.addEventListener("touchend", end); sh.addEventListener("touchcancel", end);
+}
 function segHTML(name, options, value) {
   return `<div class="seg" data-seg="${name}">${options.map(([v, label]) => `<button type="button" data-v="${esc(v)}" class="${String(v) === String(value) ? "on" : ""}">${label}</button>`).join("")}</div>`;
 }
@@ -5379,6 +5430,7 @@ window.NousDeux = { S, get api() { return api; } }; // pratique pour déboguer
 /* ------------------------------------------------------------------ */
 // À chaque nouvelle version : ajouter une entrée EN HAUT de cette liste.
 const CHANGELOG = [
+  ["4.15.2", "2 déc.", ["📱 iPhone : les fenêtres (nouvelle tâche, événement…) défilent correctement, même clavier ouvert", "👇 Glisse une fenêtre vers le bas pour la fermer"]],
   ["4.15.0", "2 déc.", ["📝 Les notes et le suivi s'affichent directement sous chaque tâche", "💬 Le bouton bulle sur une tâche ouvre tout le suivi et permet d'en ajouter sans ouvrir la fiche"]],
   ["4.14.0", "2 déc.", ["🆕 Cette fenêtre « Quoi de neuf ? » s'affiche après chaque mise à jour", "Elle reste disponible dans Réglages, tout en bas"]],
   ["4.13.0", "2 déc.", ["🎨 Les activités de Google Agenda (Orchestre le mercredi…) vont dans le Planning, plus dans les rendez-vous", "Touche l'événement pour choisir : Rendez-vous ou Activité, et pour qui"]],
@@ -5418,7 +5470,7 @@ setTimeout(whatsNew, 2500);
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "4.15.0";
+const APP_VERSION = "4.15.2";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;

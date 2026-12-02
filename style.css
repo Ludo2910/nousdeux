@@ -143,7 +143,7 @@ label.f { display: block; font-size: 13px; font-weight: 600; color: var(--muted)
 
 /* ---------- Feuille (modale du bas) ---------- */
 .overlay { position: fixed; inset: 0; background: rgba(10, 12, 25, .45); z-index: 50; display: flex; align-items: flex-end; justify-content: center; animation: fade .15s; }
-.sheet { background: var(--card); width: 100%; max-width: 720px; max-height: 92dvh; overflow-y: auto; border-radius: 22px 22px 0 0; padding: 10px 18px calc(18px + env(safe-area-inset-bottom)); animation: up .2s ease-out; }
+.sheet { background: var(--card); width: 100%; max-width: 720px; max-height: 92vh; max-height: 92dvh; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; border-radius: 22px 22px 0 0; padding: 10px 18px calc(18px + env(safe-area-inset-bottom)); animation: up .2s ease-out; }
 .sheet .grab { width: 40px; height: 5px; border-radius: 9px; background: var(--line); margin: 0 auto 10px; }
 .sheet h3 { margin: 0 0 4px; font-size: 20px; }
 @keyframes up { from { transform: translateY(40px); opacity: 0; } }
@@ -1134,3 +1134,8 @@ main.screen.sw-in-r { animation: swInR .12s ease-out; }
 .tx-btn.on { background: var(--accent); color: #fff; }
 .tx-btn i { position: absolute; top: -4px; right: -4px; font-style: normal; font-size: 10px; font-weight: 800; background: var(--accent); color: #fff; border-radius: 99px; min-width: 16px; height: 16px; line-height: 16px; text-align: center; padding: 0 3px; box-sizing: border-box; }
 .tx-btn.on i { background: #fff; color: var(--accent); }
+
+/* v4.15.2 : iPhone — la page derrière ne bouge plus quand une fenêtre est ouverte */
+body.sheet-open { position: fixed; left: 0; right: 0; overflow: hidden; }
+.overlay { overscroll-behavior: contain; }
+.sheet .grab { padding: 8px 0; margin-top: -8px; background-clip: content-box; touch-action: none; }
