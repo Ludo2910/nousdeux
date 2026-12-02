@@ -1112,3 +1112,25 @@ main.screen.sw-in-r { animation: swInR .12s ease-out; }
 .wn-h small { color: var(--muted); }
 .wn-v ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; }
 .wn-v li { line-height: 1.35; }
+
+/* v4.15 : notes et suivi sous la tâche */
+.row[data-task] { flex-wrap: wrap; }
+.t-body { flex-basis: 100%; margin: 2px 0 2px 44px; display: grid; gap: 6px; font-size: 14px; cursor: pointer; }
+.t-body.open { cursor: default; }
+.t-notes { background: color-mix(in srgb, #F6BF26 16%, transparent); border-radius: 10px; padding: 7px 10px; line-height: 1.35; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.t-body.open .t-notes { -webkit-line-clamp: unset; display: block; }
+.t-suivi { display: grid; gap: 6px; border-left: 2px solid var(--line); padding-left: 10px; }
+.t-sv { display: flex; gap: 8px; align-items: flex-start; }
+.t-sv-d { width: 8px; height: 8px; border-radius: 50%; margin-top: 5px; flex: none; margin-left: -15px; box-shadow: 0 0 0 2px var(--card); }
+.t-sv small { color: var(--muted); font-size: 12px; }
+.t-sv div div { line-height: 1.35; overflow-wrap: anywhere; }
+.t-more { color: var(--muted); font-size: 12px; }
+.t-quick { display: flex; gap: 6px; flex-wrap: wrap; }
+.t-quick button { border: 0; border-radius: 99px; padding: 5px 10px; font-size: 12px; background: var(--bg); color: var(--text); }
+.t-add { display: flex; gap: 6px; }
+.t-add input { flex: 1; margin: 0; padding: 9px 12px; font-size: 15px; min-width: 0; }
+.t-add button { border: 0; border-radius: 12px; background: var(--accent); color: #fff; width: 42px; font-size: 16px; }
+.tx-btn { position: relative; }
+.tx-btn.on { background: var(--accent); color: #fff; }
+.tx-btn i { position: absolute; top: -4px; right: -4px; font-style: normal; font-size: 10px; font-weight: 800; background: var(--accent); color: #fff; border-radius: 99px; min-width: 16px; height: 16px; line-height: 16px; text-align: center; padding: 0 3px; box-sizing: border-box; }
+.tx-btn.on i { background: #fff; color: var(--accent); }

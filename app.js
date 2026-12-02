@@ -932,15 +932,39 @@ function shortDay(d) {
   const w = fmtWeekday.format(d).replace(/^./, (c) => c.toUpperCase());
   return `${w} ${d.getDate()}${d.getMonth() !== new Date().getMonth() ? " " + new Intl.DateTimeFormat("fr-FR", { month: "short" }).format(d) : ""}`;
 }
+// v4.15 : notes et suivi visibles directement sur la tâche (sans ouvrir la fiche)
+S.taskOpen = new Set();
+function taskBody(t) {
+  const ns = taskNotes(t.id), open = S.taskOpen.has(t.id);
+  if (!open && !ns.length && !t.notes) return "";
+  const l = ns[ns.length - 1], wait = l && !t.done && /^(⏳|🔁)/.test(l.text) && Date.now() - new Date(l.created_at) > 3 * 864e5;
+  const who = (n) => (n.created_by === S.me.id ? "Moi" : esc(personName(n.created_by)));
+  const shown = open ? ns : ns.slice(-2);
+  return `<div class="t-body ${open ? "open" : ""}" data-tbody="${t.id}">
+    ${wait ? `<div class="tn-relance">🔁 À relancer : pas de nouvelles depuis ${Math.floor((Date.now() - new Date(l.created_at)) / 864e5)} jours</div>` : ""}
+    ${t.notes ? `<div class="t-notes">📝 ${esc(t.notes).replace(/\n/g, "<br>")}</div>` : ""}
+    ${shown.length ? `<div class="t-suivi">${!open && ns.length > 2 ? `<div class="t-more">… ${ns.length - 2} plus ancienne${ns.length - 2 > 1 ? "s" : ""}</div>` : ""}${shown.map((n) => `<div class="t-sv"><span class="t-sv-d" style="background:${esc(S.members.find((m) => m.id === n.created_by)?.color || "#888")}"></span><div><small>${esc(noteWhen(n.created_at))} · ${who(n)}</small><div>${esc(n.text)}</div></div></div>`).join("")}</div>` : ""}
+    ${open ? `<div class="t-quick">${TN_QUICK.slice(0, 4).map((q) => `<button type="button" data-tq="${t.id}" data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div>
+      <div class="t-add"><input data-tnin="${t.id}" placeholder="Ajouter au suivi…" enterkeyhint="send"><button type="button" data-tnadd="${t.id}" aria-label="Ajouter">➤</button></div>` : ""}
+  </div>`;
+}
+async function addTaskNote(t, text) {
+  text = text.trim(); if (!text) return;
+  const r = await safe(() => api.insert("task_notes", { household_id: S.household.id, task_id: t.id, text }));
+  const row = r && r.id ? r : { id: "tmp" + Date.now(), task_id: t.id, text };
+  if (!(S.task_notes ||= []).some((n) => n.id === row.id)) S.task_notes.push({ created_by: S.me.id, created_at: new Date().toISOString(), ...row });
+  render();
+}
 function taskRow(t) {
   const late = t.due_at && !t.done && new Date(t.due_at) < (hasTime(t.due_at) ? new Date() : startOfDay(new Date()));
   const canNudge = !t.done && t.assignee_id !== S.me.id && S.partner;
   return `<div class="row ${t.done ? "done" : ""}" data-task="${t.id}">
     <button class="check ${t.done ? "on" : ""}" data-toggle="${t.id}" aria-label="Terminer">${t.done ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>' : ""}</button>
     <div class="main" data-edit="${t.id}"><div class="title">${t.priority === 2 ? '<span class="prio" aria-label="Important"></span>' : ""}${esc(t.title)}</div>
-      <div class="meta">${t.due_at ? `<span class="${late ? "late" : ""}">${esc(dueLabel(t.due_at))}</span> · ` : ""}${esc(personName(t.assignee_id))}${t.recurrence !== "none" ? ` · ${esc(recLabel(t.recurrence, t.rec_interval))}` : ""}${t.category === "maison" ? " · Maison" : ""}${(() => { const ns = taskNotes(t.id); if (!ns.length) return ""; const l = ns[ns.length - 1]; const wait = !t.done && /^(⏳|🔁)/.test(l.text) && Date.now() - new Date(l.created_at) > 3 * 864e5;
-        return `<span class="tn-meta">${wait ? `<b class="tn-relance">🔁 À relancer</b> ` : ""}💬 ${ns.length} · ${esc(l.text.length > 38 ? l.text.slice(0, 37) + "…" : l.text)} <i>(${esc(noteWhen(l.created_at).split(" · ")[0].toLowerCase())})</i></span>`; })()}</div></div>
+      <div class="meta">${t.due_at ? `<span class="${late ? "late" : ""}">${esc(dueLabel(t.due_at))}</span> · ` : ""}${esc(personName(t.assignee_id))}${t.recurrence !== "none" ? ` · ${esc(recLabel(t.recurrence, t.rec_interval))}` : ""}${t.category === "maison" ? " · Maison" : ""}</div></div>
+    <button class="mini-btn tx-btn ${S.taskOpen?.has(t.id) ? "on" : ""}" data-tx="${t.id}" title="Notes et suivi" aria-label="Notes et suivi">${icon("note", 18)}${taskNotes(t.id).length ? `<i>${taskNotes(t.id).length}</i>` : ""}</button>
     ${canNudge ? `<button class="mini-btn" data-nudge="${t.id}" title="Lui rappeler gentiment" aria-label="Lui rappeler">${icon("bell", 18)}</button>` : ""}
+    ${taskBody(t)}
   </div>`;
 }
 function bindRows(root) {
@@ -949,6 +973,13 @@ function bindRows(root) {
   $$("[data-edit]", root).forEach((el) => (el.onclick = () => taskSheet(S.tasks.find((t) => t.id === el.dataset.edit))));
   $$("[data-toggle]", root).forEach((el) => (el.onclick = () => toggleTask(S.tasks.find((t) => t.id === el.dataset.toggle))));
   $$("[data-nudge]", root).forEach((el) => (el.onclick = () => safe(() => api.rpc("nudge_task", { p_task: el.dataset.nudge }), api.demo ? null : "👋 Rappel envoyé !")));
+  // notes et suivi sur la tâche elle-même
+  const tk = (id) => S.tasks.find((t) => t.id === id);
+  $$("[data-tx]", root).forEach((el) => (el.onclick = (e) => { e.stopPropagation(); const id = el.dataset.tx; S.taskOpen.has(id) ? S.taskOpen.delete(id) : S.taskOpen.add(id); render(); if (S.taskOpen.has(id)) setTimeout(() => $(`[data-tnin="${id}"]`)?.focus(), 50); }));
+  $$("[data-tbody]", root).forEach((el) => (el.onclick = (e) => { if (e.target.closest("input, button")) return; const id = el.dataset.tbody; if (!S.taskOpen.has(id)) { S.taskOpen.add(id); render(); } }));
+  $$("[data-tq]", root).forEach((b) => (b.onclick = () => { const i = $(`[data-tnin="${b.dataset.tq}"]`, root); i.value = (i.value ? i.value.trim() + " · " : "") + b.dataset.q + " "; i.focus(); }));
+  $$("[data-tnadd]", root).forEach((b) => (b.onclick = () => { const i = $(`[data-tnin="${b.dataset.tnadd}"]`, root); addTaskNote(tk(b.dataset.tnadd), i.value); }));
+  $$("[data-tnin]", root).forEach((i) => i.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); addTaskNote(tk(i.dataset.tnin), i.value); } }));
 }
 
 /* ------------------------------------------------------------------ */
@@ -5348,6 +5379,7 @@ window.NousDeux = { S, get api() { return api; } }; // pratique pour déboguer
 /* ------------------------------------------------------------------ */
 // À chaque nouvelle version : ajouter une entrée EN HAUT de cette liste.
 const CHANGELOG = [
+  ["4.15.0", "2 déc.", ["📝 Les notes et le suivi s'affichent directement sous chaque tâche", "💬 Le bouton bulle sur une tâche ouvre tout le suivi et permet d'en ajouter sans ouvrir la fiche"]],
   ["4.14.0", "2 déc.", ["🆕 Cette fenêtre « Quoi de neuf ? » s'affiche après chaque mise à jour", "Elle reste disponible dans Réglages, tout en bas"]],
   ["4.13.0", "2 déc.", ["🎨 Les activités de Google Agenda (Orchestre le mercredi…) vont dans le Planning, plus dans les rendez-vous", "Touche l'événement pour choisir : Rendez-vous ou Activité, et pour qui"]],
   ["4.12.0", "1 déc.", ["✨ Ajout en une phrase : « dentiste jeudi 14h », « pain lait œufs », « appeler le garage demain »", "🔁 Relances automatiques des tâches « En attente » depuis 3 jours"]],
@@ -5386,7 +5418,7 @@ setTimeout(whatsNew, 2500);
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "4.14.0";
+const APP_VERSION = "4.15.0";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;
