@@ -1104,3 +1104,11 @@ main.screen.sw-in-r { animation: swInR .12s ease-out; }
 /* v4.13 : activité venue de Google Agenda dans le Planning */
 .pblock.from-ag { background-image: repeating-linear-gradient(135deg, transparent 0 8px, rgba(255,255,255,.12) 8px 12px); }
 .pblock.from-ag::after { content: "📅"; position: absolute; right: 3px; bottom: 1px; font-size: 10px; opacity: .8; }
+
+/* v4.14 : Quoi de neuf */
+.wn { display: grid; gap: 12px; margin: 8px 0 14px; max-height: 55vh; overflow-y: auto; }
+.wn-v { background: var(--bg); border-radius: 14px; padding: 10px 14px; }
+.wn-h { display: flex; justify-content: space-between; align-items: baseline; }
+.wn-h small { color: var(--muted); }
+.wn-v ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+.wn-v li { line-height: 1.35; }

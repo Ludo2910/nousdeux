@@ -5174,9 +5174,10 @@ function viewSettings() {
         : "Dans <b>Chrome</b> : menu <b>⋮</b> → « Ajouter à l'écran d'accueil » / « Installer l'application »."}</div>
       ${deferredInstall ? `<button class="btn" id="install">Installer maintenant</button>` : ""}</div>
     ${api.demo ? "" : `<button class="btn danger" id="logout">Se déconnecter</button>`}
-    <div class="hint" style="text-align:center;margin-top:20px">NousDeux · version ${APP_VERSION} · mise à jour automatique</div>`;
+    <div class="hint" style="text-align:center;margin-top:20px"><a href="#" id="wn-open">✨ Quoi de neuf ?</a> · NousDeux · version ${APP_VERSION} · mise à jour automatique</div>`;
   return {
     html, mount(root) {
+      $("#wn-open", root)?.addEventListener("click", (e) => { e.preventDefault(); whatsNewSheet(); });
       bindTestNotif(root);
       $$("[data-theme]", root).forEach((b) => (b.onclick = () => { store.set(THEME_KEY, b.dataset.theme); applyTheme(b.dataset.theme); render(); toast(b.dataset.theme === "light" ? "☀️ Mode clair" : b.dataset.theme === "dark" ? "🌙 Mode sombre" : "🌗 Automatique"); }));
       let color = me.color;
@@ -5343,12 +5344,49 @@ if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
 }
 window.NousDeux = { S, get api() { return api; } }; // pratique pour déboguer
 /* ------------------------------------------------------------------ */
+/* v4.14 : « Quoi de neuf ? » après chaque mise à jour                  */
+/* ------------------------------------------------------------------ */
+// À chaque nouvelle version : ajouter une entrée EN HAUT de cette liste.
+const CHANGELOG = [
+  ["4.14.0", "2 déc.", ["🆕 Cette fenêtre « Quoi de neuf ? » s'affiche après chaque mise à jour", "Elle reste disponible dans Réglages, tout en bas"]],
+  ["4.13.0", "2 déc.", ["🎨 Les activités de Google Agenda (Orchestre le mercredi…) vont dans le Planning, plus dans les rendez-vous", "Touche l'événement pour choisir : Rendez-vous ou Activité, et pour qui"]],
+  ["4.12.0", "1 déc.", ["✨ Ajout en une phrase : « dentiste jeudi 14h », « pain lait œufs », « appeler le garage demain »", "🔁 Relances automatiques des tâches « En attente » depuis 3 jours"]],
+  ["4.11.0", "1 déc.", ["📂 Sortir une icône d'un dossier pour la mettre sur l'accueil (appui long, puis glisser)"]],
+  ["4.10.0", "1 déc.", ["💬 Suivi des tâches : notes datées par l'un ou l'autre"]],
+  ["4.9.0", "30 nov.", ["🎨 Couleur par nom d'événement : un « Violon » en orange = tous les « Violon » en orange"]],
+  ["4.8.0", "30 nov.", ["📅 Calendrier façon Google Agenda : les événements écrits dans les cases"]],
+  ["4.7.0", "30 nov.", ["👆 Balayer l'écran pour passer d'un onglet ou d'une page à l'autre"]],
+  ["4.6.1", "30 nov.", ["👶 Planning : « Enfants seulement » pour déposer ou récupérer sans créer de créneau"]],
+  ["4.6.0", "29 nov.", ["🔔 Être prévenu de tout ce que l'autre ajoute (réglable dans Notifications)"]],
+  ["4.5.0", "29 nov.", ["📊 Récap de la semaine le dimanche soir"]],
+];
+const SEEN_KEY = "nousdeux-vu";
+const verNum = (v) => String(v || "0").split(".").map(Number).reduce((a, x) => a * 1000 + (x || 0), 0);
+function whatsNewSheet(since = null) {
+  const list = since ? CHANGELOG.filter(([v]) => verNum(v) > verNum(since)).slice(0, 6) : CHANGELOG.slice(0, 10);
+  if (!list.length) return;
+  openSheet(`<h3>${since ? "✨ Quoi de neuf ?" : "📜 Les dernières nouveautés"}</h3>
+    <p class="hint">${since ? `NousDeux vient de passer en version ${esc(APP_VERSION)}.` : `Version actuelle : ${esc(APP_VERSION)}`}</p>
+    <div class="wn">${list.map(([v, d, items]) => `<div class="wn-v"><div class="wn-h"><b>Version ${esc(v)}</b><small>${esc(d)}</small></div><ul>${items.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>`).join("")}</div>
+    <button class="btn" type="button" id="wn-ok">${since ? "Super !" : "Fermer"}</button>`, (r) => { $("#wn-ok", r).onclick = closeSheet; });
+}
+function whatsNew(tries = 0) {
+  if (DEMO) return;
+  const seen = store.get(SEEN_KEY, null);
+  if (seen === APP_VERSION) return;
+  // pas pendant le chargement, ni par-dessus une fenêtre déjà ouverte
+  if (!S.me || $("#sheet-root")?.children.length || document.visibilityState !== "visible") { if (tries < 40) setTimeout(() => whatsNew(tries + 1), 1500); return; }
+  store.set(SEEN_KEY, APP_VERSION);
+  whatsNewSheet(seen || "4.12.0");
+}
+setTimeout(whatsNew, 2500);
+/* ------------------------------------------------------------------ */
 /* Mise à jour automatique sur les deux téléphones                     */
 /* ------------------------------------------------------------------ */
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "4.13.0";
+const APP_VERSION = "4.14.0";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;
