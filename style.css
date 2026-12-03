@@ -1139,3 +1139,13 @@ main.screen.sw-in-r { animation: swInR .12s ease-out; }
 body.sheet-open { position: fixed; left: 0; right: 0; overflow: hidden; }
 .overlay { overscroll-behavior: contain; }
 .sheet .grab { padding: 8px 0; margin-top: -8px; background-clip: content-box; touch-action: none; }
+
+/* v4.16 : les nuits */
+.night-bar { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 10px; align-items: center; width: 100%; text-align: left; border: 0; border-radius: 14px; padding: 9px 14px; margin: 0 0 10px; background: linear-gradient(90deg, #1d2346, #2c2f6b); color: #fff; font: inherit; cursor: pointer; box-shadow: inset 4px 0 0 var(--c); }
+.night-bar .nb-moon { grid-row: 1 / 3; font-size: 22px; }
+.night-bar .nb-t { font-size: 15px; }
+.night-bar small { opacity: .75; font-size: 12px; }
+.night-bar.empty { background: color-mix(in srgb, #2c2f6b 12%, var(--card)); color: var(--text); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, #2c2f6b 30%, transparent); }
+.pdays button { position: relative; }
+.pd-moon { position: absolute; bottom: 3px; left: 50%; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--card); }
+.pw-moon { display: block; font-size: 11px; font-weight: 700; }

@@ -9,7 +9,7 @@ const CFG = window.NOUSDEUX_CONFIG || {};
 const DEMO = !(CFG.supabaseUrl && CFG.supabaseKey);
 const BOTH_COLOR = "#9b6bff";
 const COLORS = ["#4f7cff", "#ff5f8f", "#2fb67c", "#ff9f1c", "#9b6bff", "#00b5d8", "#e5484d", "#6b7086"];
-const TABLES = ["events", "tasks", "shopping_lists", "shopping_items", "external_events", "vault_items", "wishes", "special_dates", "love_notes", "checklists", "checklist_items", "activity", "schedule_blocks", "shopping_favorites", "children", "child_care", "child_log", "child_contacts", "health_items", "health_docs", "recipes", "event_colors", "task_notes"];
+const TABLES = ["events", "tasks", "shopping_lists", "shopping_items", "external_events", "vault_items", "wishes", "special_dates", "love_notes", "checklists", "checklist_items", "activity", "schedule_blocks", "shopping_favorites", "children", "child_care", "child_log", "child_contacts", "health_items", "health_docs", "recipes", "event_colors", "task_notes", "night_duty"];
 const FN_NAME = "nousdeux-agenda";
 
 /* ------------------------------------------------------------------ */
@@ -531,7 +531,7 @@ const personColor = (id) => (id == null ? BOTH_COLOR : S.members.find((m) => m.i
 const isMine = (id) => id == null || id === S.me?.id;
 
 async function loadAll() {
-  const [members, ...rows] = await Promise.all([api.members(), ...TABLES.map((t) => api.list(t).catch((e) => (["shopping_favorites", "children", "child_care", "child_log", "child_contacts", "health_items", "health_docs", "recipes", "event_colors", "task_notes"].includes(t) ? [] : Promise.reject(e))))]);
+  const [members, ...rows] = await Promise.all([api.members(), ...TABLES.map((t) => api.list(t).catch((e) => (["shopping_favorites", "children", "child_care", "child_log", "child_contacts", "health_items", "health_docs", "recipes", "event_colors", "task_notes", "night_duty"].includes(t) ? [] : Promise.reject(e))))]);
   S.members = members;
   S.me = members.find((m) => m.id === S.me.id) || S.me;
   S.partner = members.find((m) => m.id !== S.me.id) || null;
@@ -1910,6 +1910,7 @@ function viewKids() {
   const html = `
     <div class="top"><div><h1>Enfants</h1></div><button class="icon-btn" id="kid-new" title="Ajouter un enfant" aria-label="Ajouter un enfant">${icon("plus", 20)}</button></div>
     ${list.length > 1 ? `<div class="chips">${list.map((c) => `<button data-kid="${c.id}" class="${c.id === k.id ? "on" : ""}">${esc(c.emoji)} ${esc(c.name)}</button>`).join("")}</div>` : ""}
+    ${nightBar(startOfDay(new Date()))}
     <div class="card kid-hero">${kidAv(k, true)}
       <div class="kt"><h2>${esc(k.name)}</h2><small>${esc(childAge(k.birth_date)) || "Date de naissance à ajouter"}${bd != null && bd <= 45 ? ` · ${bd === 0 ? "🎂 c'est son anniversaire !" : `🎂 anniversaire dans ${bd} j`}` : ""}</small></div>
       <button class="mini-btn" id="kid-edit" aria-label="Modifier">${icon("edit", 17)}</button></div>
@@ -1963,6 +1964,7 @@ function viewKids() {
     html,
     fab: () => kidLogSheet(k, "note"),
     mount(root) {
+      $$("[data-night]", root).forEach((b) => (b.onclick = () => nightSheet(dateFromYMD(b.dataset.night))));
       bindSegs(root);
       $(`.seg[data-seg="kday"]`, root).addEventListener("change", () => { S.kidDay = +segVal(root, "kday"); render(); });
       $$("[data-kid]", root).forEach((b) => (b.onclick = () => { S.kidId = b.dataset.kid; render(); }));
@@ -2459,6 +2461,8 @@ function planDiff(pid, d) {
 const whoTxt = (c) => (c.who === S.me.id ? "toi" : esc(personName(c.who)));
 function kidsDiff(d) {
   const out = [];
+  const na = nightWho(d), nb = nightWho(addDays(d, -7));
+  if (na !== nb && (na || nb)) out.push(["🌙", na ? `${na === S.me.id ? "Tu te lèves" : esc(personName(na)) + " se lève"} cette nuit-là` : "Personne de prévu pour la nuit", nb ? `la semaine passée : ${nb === S.me.id ? "toi" : esc(personName(nb))}` : "rien de prévu la semaine passée"]);
   for (const k of kids()) for (const kind of ["depose", "recupere"]) {
     const a = careFor(k, d, kind), b = careFor(k, addDays(d, -7), kind);
     if ((!a && !b) || (a && b && a.who === b.who && a.time_min === b.time_min)) continue;
@@ -3753,7 +3757,7 @@ function checklistSheet(l) {
 /* Version 1.3 : sauvegarde, export, restauration                      */
 /* ------------------------------------------------------------------ */
 const LAST_BACKUP = "nousdeux-derniere-sauvegarde";
-const BACKUP_TABLES = ["shopping_lists", "shopping_items", "events", "tasks", "vault_items", "wishes", "special_dates", "love_notes", "checklists", "checklist_items", "schedule_blocks", "shopping_favorites", "children", "child_care", "child_log", "child_contacts", "health_items", "health_docs", "recipes", "task_notes"];
+const BACKUP_TABLES = ["shopping_lists", "shopping_items", "events", "tasks", "vault_items", "wishes", "special_dates", "love_notes", "checklists", "checklist_items", "schedule_blocks", "shopping_favorites", "children", "child_care", "child_log", "child_contacts", "health_items", "health_docs", "recipes", "task_notes", "night_duty"];
 const backupOld = () => { const d = store.get(LAST_BACKUP, null); return !d || Date.now() - new Date(d) > 30 * 864e5; };
 const backupLate = () => !api?.demo && backupOld();
 function backupLabel() { const d = store.get(LAST_BACKUP, null); return d ? `Dernière : ${ago(d)}` : "Jamais faite"; }
@@ -3860,7 +3864,7 @@ function viewBackup() {
 }
 
 function restoreSheet(data) {
-  const labels = { shopping_lists: "Listes de courses", shopping_items: "Articles", events: "Événements", tasks: "Tâches", vault_items: "Fiches du coffre", wishes: "Envies", special_dates: "Dates importantes", love_notes: "Petits mots", checklists: "Listes modèles", checklist_items: "Éléments de listes", shopping_favorites: "Achats fréquents", children: "Enfants", child_care: "Garde des enfants", child_log: "Journal des enfants", child_contacts: "Contacts utiles", health_items: "Rappels santé", health_docs: "Documents santé", recipes: "Recettes", task_notes: "Suivi des tâches" };
+  const labels = { shopping_lists: "Listes de courses", shopping_items: "Articles", events: "Événements", tasks: "Tâches", vault_items: "Fiches du coffre", wishes: "Envies", special_dates: "Dates importantes", love_notes: "Petits mots", checklists: "Listes modèles", checklist_items: "Éléments de listes", shopping_favorites: "Achats fréquents", children: "Enfants", child_care: "Garde des enfants", child_log: "Journal des enfants", child_contacts: "Contacts utiles", health_items: "Rappels santé", health_docs: "Documents santé", recipes: "Recettes", task_notes: "Suivi des tâches", night_duty: "Nuits" };
   openSheet(`<h3>Restaurer cette sauvegarde ?</h3>
     <p class="hint">Faite le ${esc(fmtDMY.format(new Date(data.exported_at)))} · foyer « ${esc(data.household?.name || "?")} »</p>
     <div class="card" style="box-shadow:none;background:var(--bg)">${BACKUP_TABLES.map((t) => `<div class="switch"><span>${labels[t]}</span><b>${(data.tables[t] || []).length}</b></div>`).join("")}</div>
@@ -4316,6 +4320,87 @@ function blockWhereIs() {
     ${t.length ? `<div class="hint" style="margin:-6px 4px 14px">Ensemble à la maison : ${t.map(([a, b]) => `${minLabel(a)} → ${minLabel(b)}`).join(", ")}</div>` : ""}`;
 }
 
+/* ------------------------------------------------------------------ */
+/* v4.16 : les nuits — qui se lève pour les enfants                    */
+/* ------------------------------------------------------------------ */
+// La nuit du jeudi = du jeudi soir au vendredi matin
+const otherOf = (id) => (id === S.me.id ? S.partner?.id : S.me.id) || id;
+function nightRule(date) {
+  const nd = S.night_duty || [], d = ymd(date), latest = (a, b) => String(b.created_at).localeCompare(String(a.created_at));
+  const j = nd.filter((r) => r.mode === "jour" && r.on_date === d).sort(latest)[0];
+  if (j) return { r: j, who: j.who };
+  const w = nd.filter((r) => r.mode === "semaine" && (r.weekdays || []).map(Number).includes(date.getDay()) && weekOk(r.every_weeks || 1, r.anchor_date, date))
+    .sort((a, b) => ((b.every_weeks || 1) > 1) - ((a.every_weeks || 1) > 1) || latest(a, b))[0];
+  if (w) return { r: w, who: w.who };
+  const a = nd.filter((r) => r.mode === "alterne" && r.anchor_date && dateFromYMD(r.anchor_date) <= startOfDay(date)).sort(latest)[0];
+  if (!a) return null;
+  const k = Math.round((startOfDay(date) - dateFromYMD(a.anchor_date)) / 864e5);
+  return { r: a, who: k % 2 === 0 ? a.who : otherOf(a.who) };
+}
+const nightWho = (date) => nightRule(date)?.who || null;
+const whoName = (id) => (id === S.me.id ? "Moi" : personName(id));
+const fmtNight = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "short" });
+function nightBar(day) {
+  if (!S.partner && !(S.night_duty || []).length) return "";
+  const w = nightWho(day), p = S.members.find((m) => m.id === w);
+  return `<button class="night-bar ${w ? "" : "empty"}" data-night="${ymd(day)}" style="--c:${esc(p?.color || "#8E8E93")}">
+    <span class="nb-moon">🌙</span><span class="nb-t">${w ? `<b>${w === S.me.id ? "C'est moi" : esc(p?.display_name || "?")}</b> qui me lève cette nuit` : "Qui se lève cette nuit ?"}</span><small>${w ? esc(nightRuleLabel(nightRule(day).r)) : "Toucher pour choisir"}</small></button>`.replace("qui me lève", w === S.me.id ? "qui me lève" : "se lève");
+}
+function nightRuleLabel(r) {
+  if (!r) return "";
+  if (r.mode === "jour") return "seulement cette nuit";
+  if (r.mode === "alterne") return "une nuit sur deux";
+  const days = (r.weekdays || []).map(Number);
+  return (days.length === 7 ? "toutes les nuits" : "chaque " + JOURS_ORDRE.filter((d) => days.includes(d)).map((d) => QA_JOURS[d]).join(", ")) + ((r.every_weeks || 1) > 1 ? ` · ${rythme(r.every_weeks)}` : "");
+}
+function nightSheet(date) {
+  const cur = nightRule(date), people = [S.me, ...(S.partner ? [S.partner] : [])];
+  const who0 = cur?.who || S.me.id;
+  const mode0 = cur?.r.mode === "jour" || !cur ? "jour" : cur.r.mode;
+  const days0 = new Set(cur?.r.mode === "semaine" ? cur.r.weekdays.map(Number) : [date.getDay()]);
+  const ev0 = cur?.r.mode === "semaine" ? cur.r.every_weeks || 1 : 1;
+  const next = addDays(date, 1);
+  openSheet(`<h3>🌙 Les nuits</h3>
+    <p class="hint">Nuit du ${esc(fmtNight.format(date))} au ${esc(new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric" }).format(next))} matin</p>
+    <form id="f">
+      <label class="f">Qui se lève ?</label>
+      <div class="seg" id="nw">${people.map((p) => `<button type="button" data-w="${p.id}" class="${p.id === who0 ? "on" : ""}"><span class="dot" style="background:${esc(p.color)}"></span>${esc(p.id === S.me.id ? "Moi" : p.display_name)}</button>`).join("")}</div>
+      <label class="f">Quand ?</label>
+      <div class="seg" id="nm">${[["jour", "Cette nuit"], ["semaine", "Certains jours"], ["alterne", "Une nuit sur deux"]].map(([v, l]) => `<button type="button" data-m="${v}" class="${v === mode0 ? "on" : ""}">${l}</button>`).join("")}</div>
+      <div id="n-sem" ${mode0 === "semaine" ? "" : "hidden"}>
+        <div class="wdays" style="margin-top:10px">${JOURS_ORDRE.map((d) => `<button type="button" data-d="${d}" class="${days0.has(d) ? "on" : ""}">${JOURS_COURTS[d]}</button>`).join("")}</div>
+        <label class="f">Rythme</label><select name="every">${[[1, "Chaque semaine"], [2, "Une semaine sur deux"], [3, "Toutes les 3 semaines"], [4, "Toutes les 4 semaines"]].map(([v, l]) => `<option value="${v}" ${v === ev0 ? "selected" : ""}>${l}</option>`).join("")}</select>
+        <p class="hint">Exemple : toi les nuits du dimanche au mercredi, ${S.partner ? esc(S.partner.display_name) : "l'autre"} du jeudi au samedi.</p>
+      </div>
+      <p class="hint" id="n-alt" ${mode0 === "alterne" ? "" : "hidden"}>À partir de cette nuit, puis chacun son tour, une nuit sur deux.</p>
+      <button class="btn" type="submit">Enregistrer</button>
+      ${cur ? `<button class="btn danger" type="button" id="n-del">Retirer ${cur.r.mode === "jour" ? "cette nuit" : `la règle « ${esc(nightRuleLabel(cur.r))} »`}</button>` : ""}
+    </form>`, (root) => {
+    const f = $("#f", root);
+    let who = who0, mode = mode0;
+    $$("[data-w]", root).forEach((b) => (b.onclick = () => { who = b.dataset.w; $$("[data-w]", root).forEach((x) => x.classList.toggle("on", x === b)); }));
+    $$("[data-m]", root).forEach((b) => (b.onclick = () => { mode = b.dataset.m; $$("[data-m]", root).forEach((x) => x.classList.toggle("on", x === b)); $("#n-sem", root).hidden = mode !== "semaine"; $("#n-alt", root).hidden = mode !== "alterne"; }));
+    $$("[data-d]", root).forEach((b) => (b.onclick = () => b.classList.toggle("on")));
+    $("#n-del", root)?.addEventListener("click", async () => { closeSheet(); await safe(() => api.remove("night_duty", cur.r.id), "🌙 Retiré"); });
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      const nm = whoName(who), base = { household_id: S.household.id, who, mode };
+      let row;
+      if (mode === "jour") row = { ...base, on_date: ymd(date), label: `${nm === "Moi" ? personName(S.me.id) : nm} se lève la nuit du ${fmtNight.format(date)}` };
+      else if (mode === "alterne") row = { ...base, anchor_date: ymd(date), label: `Une nuit sur deux à partir du ${fmtNight.format(date)} (${nm === "Moi" ? personName(S.me.id) : nm} commence)` };
+      else {
+        const days = $$("[data-d].on", root).map((b) => +b.dataset.d); if (!days.length) return toast("⚠️ Choisis au moins un jour");
+        const every = +f.every.value;
+        row = { ...base, weekdays: days, every_weeks: every, anchor_date: every > 1 ? ymd(mondayOf(date)) : null };
+        row.label = `${nm === "Moi" ? personName(S.me.id) : nm} se lève ${nightRuleLabel(row)}`;
+      }
+      closeSheet();
+      // une nuit précise déjà réglée : on la remplace au lieu d'en empiler une autre
+      if (mode === "jour" && cur?.r.mode === "jour") await safe(() => api.update("night_duty", cur.r.id, { who, label: row.label }), "🌙 C'est noté");
+      else await safe(() => api.insert("night_duty", row), "🌙 C'est noté");
+    };
+  });
+}
 function viewPlanning() {
   const day = S.planDay, mon = mondayOf(day);
   const week = Array.from({ length: 7 }, (_, i) => addDays(mon, i));
@@ -4333,7 +4418,7 @@ function viewPlanning() {
   if (S.planMode === "semaine") {
     const html = head + `<div class="card pweek">
       <div class="pw-row pw-head"><span></span>${people.map((p) => `<b><span class="dot" style="background:${esc(p.color)}"></span> ${esc(p.id === S.me.id ? "Moi" : p.display_name)}</b>`).join("")}</div>
-      ${week.map((d) => `<button class="pw-row ${sameDay(d, new Date()) ? "today" : ""}" data-pday="${ymd(d)}"><span class="pw-day">${esc(new Intl.DateTimeFormat("fr-FR", { weekday: "short", day: "numeric" }).format(d))}</span>
+      ${week.map((d) => `<button class="pw-row ${sameDay(d, new Date()) ? "today" : ""}" data-pday="${ymd(d)}"><span class="pw-day">${esc(new Intl.DateTimeFormat("fr-FR", { weekday: "short", day: "numeric" }).format(d))}${(() => { const w = nightWho(d); return w ? `<small class="pw-moon" style="color:${esc(S.members.find((m) => m.id === w)?.color || "#888")}">🌙 ${esc(w === S.me.id ? "Moi" : personName(w))}</small>` : ""; })()}</span>
         ${people.map((p) => { const sm = daySummary(p.id, d); const extras = dayBlocks(p.id, d).filter((b) => !["travail", "trajet"].includes(b.kind)).slice(0, 3);
           return `<span class="pw-cell">${dayBlocks(p.id, d).some((b) => b.exception_of) ? '<i class="exc-ic">⚡</i>' : ""}${sm.home ? "🏠" : `${minLabel(sm.part)} → ${minLabel(sm.rentre)}`}${extras.length ? `<small>${extras.map((b) => `${(PLAN_KINDS[b.kind] || PLAN_KINDS.autre)[0]} ${minLabel(b.start_min)}`).join(" · ")}</small>` : ""}</span>`; }).join("")}
       </button>`).join("")}</div>
@@ -4367,7 +4452,8 @@ function viewPlanning() {
   };
   const html = head + `
     <button class="btn exc-btn" id="p-exc">⚡ Changement exceptionnel</button>
-    <div class="pdays">${week.map((d) => `<button data-pday="${ymd(d)}" class="${sameDay(d, day) ? "on" : ""} ${sameDay(d, new Date()) ? "today" : ""}"><small>${JOURS_COURTS[d.getDay()]}</small>${d.getDate()}</button>`).join("")}</div>
+    <div class="pdays">${week.map((d) => `<button data-pday="${ymd(d)}" class="${sameDay(d, day) ? "on" : ""} ${sameDay(d, new Date()) ? "today" : ""}"><small>${JOURS_COURTS[d.getDay()]}</small>${d.getDate()}${(() => { const w = nightWho(d); return w ? `<i class="pd-moon" style="background:${esc(S.members.find((m) => m.id === w)?.color || "#888")}"></i>` : ""; })()}</button>`).join("")}</div>
+    ${nightBar(day)}
     <div class="pgrid-head"><button class="pzoom" id="p-zoom" aria-pressed="${S.planZoom}" title="${S.planZoom ? "Voir toute la journée" : "Agrandir"}">${S.planZoom ? "−" : "+"}</button>${people.map((p) => `<b style="color:${esc(p.color)}">${esc(p.id === S.me.id ? "Moi" : p.display_name)}</b>`).join("")}</div>
     <div class="pgrid" style="height:${H}px">
       ${(() => {
@@ -4414,6 +4500,7 @@ function viewPlanning() {
 function bindPlanCommon(root) {
   $$("[data-pm]", root).forEach((b) => (b.onclick = () => { S.planMode = b.dataset.pm; render(); }));
   $$("[data-pday]", root).forEach((b) => (b.onclick = () => { S.planDay = dateFromYMD(b.dataset.pday); S.planMode = "jour"; render(); }));
+  $$("[data-night]", root).forEach((b) => (b.onclick = () => nightSheet(dateFromYMD(b.dataset.night))));
   $("#pw-prev", root).onclick = () => { S.planDay = addDays(S.planDay, -7); render(); };
   $("#pw-next", root).onclick = () => { S.planDay = addDays(S.planDay, 7); render(); };
 }
@@ -5430,6 +5517,7 @@ window.NousDeux = { S, get api() { return api; } }; // pratique pour déboguer
 /* ------------------------------------------------------------------ */
 // À chaque nouvelle version : ajouter une entrée EN HAUT de cette liste.
 const CHANGELOG = [
+  ["4.16.0", "3 déc.", ["🌙 Les nuits : qui se lève pour les enfants, dans le Planning (une nuit, certains jours, ou une nuit sur deux)", "Le récap du soir dit qui se lève cette nuit"]],
   ["4.15.2", "2 déc.", ["📱 iPhone : les fenêtres (nouvelle tâche, événement…) défilent correctement, même clavier ouvert", "👇 Glisse une fenêtre vers le bas pour la fermer"]],
   ["4.15.0", "2 déc.", ["📝 Les notes et le suivi s'affichent directement sous chaque tâche", "💬 Le bouton bulle sur une tâche ouvre tout le suivi et permet d'en ajouter sans ouvrir la fiche"]],
   ["4.14.0", "2 déc.", ["🆕 Cette fenêtre « Quoi de neuf ? » s'affiche après chaque mise à jour", "Elle reste disponible dans Réglages, tout en bas"]],
@@ -5470,7 +5558,7 @@ setTimeout(whatsNew, 2500);
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "4.15.2";
+const APP_VERSION = "4.16.0";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;
