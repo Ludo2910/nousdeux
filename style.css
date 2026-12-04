@@ -326,7 +326,7 @@ a.chip-link.on { background: var(--accent); border-color: var(--accent); color: 
 .pblock { position: absolute; border-radius: 8px; padding: 3px 6px; overflow: hidden; color: #fff; background: var(--c); font-size: 12px; line-height: 1.25; box-shadow: 0 2px 6px rgba(0,0,0,.15); cursor: pointer; z-index: 2; }
 .pblock b { display: block; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pblock small { opacity: .9; font-size: 11px; }
-.pblock.home { background: repeating-linear-gradient(135deg, var(--c) 0 8px, color-mix(in srgb, var(--c) 82%, #fff) 8px 16px); }
+.pblock.home { background: color-mix(in srgb, var(--c) 62%, #fff); text-shadow: 0 1px 1px rgba(0,0,0,.18); }
 .pevent { position: absolute; left: 3px; right: 3px; border: 2px dashed color-mix(in srgb, var(--muted) 70%, transparent); border-radius: 8px; font-size: 11px; color: var(--muted); padding: 2px 5px; overflow: hidden; z-index: 1; pointer-events: none; background: color-mix(in srgb, var(--card) 70%, transparent); }
 .pnow { position: absolute; left: 34px; right: 0; height: 2px; background: var(--danger); z-index: 4; pointer-events: none; }
 .pnow::before { content: ""; position: absolute; left: -5px; top: -4px; width: 10px; height: 10px; border-radius: 50%; background: var(--danger); }
@@ -948,7 +948,7 @@ nav.bottom i.dock-rm { font-style: normal; position: absolute; width: 24px; heig
 /* v4.3 — changements exceptionnels */
 .exc-btn { margin: 0 0 10px; background: color-mix(in srgb, #F59E0B 16%, var(--card)); color: #B45309; }
 @media (prefers-color-scheme: dark) { .exc-btn { color: #FBBF24; } }
-.pblock.exc { background-image: repeating-linear-gradient(135deg, transparent 0 7px, rgba(255,255,255,.22) 7px 12px); outline: 2px dashed #F59E0B; outline-offset: -2px; }
+.pblock.exc { outline: 2px dashed #F59E0B; outline-offset: -2px; }
 .pblock.cancel { opacity: .75; background-color: transparent !important; background-image: repeating-linear-gradient(135deg, color-mix(in srgb, var(--c) 18%, transparent) 0 6px, transparent 6px 12px); color: var(--text) !important; }
 .pblock.cancel b { text-decoration: line-through; }
 .exc-ic { font-style: normal; margin-right: 2px; }
@@ -1102,8 +1102,8 @@ main.screen.sw-in-r { animation: swInR .12s ease-out; }
 .tn-relance { color: #E8590C; font-weight: 800; }
 
 /* v4.13 : activité venue de Google Agenda dans le Planning */
-.pblock.from-ag { background-image: repeating-linear-gradient(135deg, transparent 0 8px, rgba(255,255,255,.12) 8px 12px); }
-.pblock.from-ag::after { content: "📅"; position: absolute; right: 3px; bottom: 1px; font-size: 10px; opacity: .8; }
+.pblock.from-ag { background: color-mix(in srgb, var(--c) 28%, var(--card)); color: var(--text); box-shadow: inset 4px 0 0 var(--c), 0 2px 6px rgba(0,0,0,.08); padding-left: 8px; }
+.pblock.from-ag small { opacity: .75; }
 
 /* v4.14 : Quoi de neuf */
 .wn { display: grid; gap: 12px; margin: 8px 0 14px; max-height: 55vh; overflow-y: auto; }
@@ -1149,3 +1149,8 @@ body.sheet-open { position: fixed; left: 0; right: 0; overflow: hidden; }
 .pdays button { position: relative; }
 .pd-moon { position: absolute; bottom: 3px; left: 50%; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--card); }
 .pw-moon { display: block; font-size: 11px; font-weight: 700; }
+
+/* v4.16.1 : planning lisible (rien ne se superpose) */
+.pkid { padding: 0 5px; max-width: none; display: flex; align-items: center; gap: 2px; font-size: 11px; }
+.pkid b { font-size: 10px; }
+.pevent { z-index: 3; background: var(--card); }

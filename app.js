@@ -3699,6 +3699,7 @@ function viewChecklists() {
       <div class="card">${its.length ? its.map((i) => `<div class="item ${i.checked ? "checked" : ""}">
           <button class="check ${i.checked ? "on" : ""}" data-ci="${i.id}">${i.checked ? "✓" : ""}</button>
           <div class="name" data-ci="${i.id}">${esc(i.text)}</div>
+          <button class="mini-btn" data-cedit="${i.id}" aria-label="Modifier">${icon("edit", 16)}</button>
           <button class="mini-btn" data-cdel="${i.id}" aria-label="Retirer">✕</button></div>`).join("") : `<div class="empty">Liste vide : ajoute des éléments ci-dessus.</div>`}</div>
       ${done ? `<button class="btn ghost" id="cl-reset">↺ Tout décocher (réutiliser la liste)</button>` : ""}`,
     mount(root) {
@@ -3717,6 +3718,14 @@ function viewChecklists() {
         if (!it.checked && done + 1 === its.length) toast("🎉 Liste terminée !");
       }));
       $$("[data-cdel]", root).forEach((b) => (b.onclick = () => safe(() => api.remove("checklist_items", b.dataset.cdel))));
+      $$("[data-cedit]", root).forEach((b) => (b.onclick = () => {
+        const it = its.find((x) => x.id === b.dataset.cedit); if (!it) return;
+        openSheet(`<h3>Modifier</h3><form id="ce"><textarea name="t" rows="2" required>${esc(it.text)}</textarea><button class="btn" type="submit">Enregistrer</button></form>`, (r) => {
+          const ta = $("textarea", r); setTimeout(() => { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }, 150);
+          ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("#ce", r).requestSubmit(); } });
+          $("#ce", r).onsubmit = async (e) => { e.preventDefault(); const v = ta.value.trim(); closeSheet(); if (v && v !== it.text) await safe(() => api.update("checklist_items", it.id, { text: v }), "✏️ Modifié"); };
+        });
+      }));
       $("#cl-reset", root)?.addEventListener("click", async () => {
         for (const it of its.filter((x) => x.checked)) await api.update("checklist_items", it.id, { checked: false });
         toast("↺ Liste remise à zéro");
@@ -4432,19 +4441,30 @@ function viewPlanning() {
     const bl = dayBlocks(p.id, day);
     const evs = S.events.filter((e) => !e.all_day && sameDay(e.start_at, day) && (e.owner_id == null || e.owner_id === p.id) && !isActivity(e));
     // créneaux qui se chevauchent : affichés côte à côte
-    const lanes = []; const pos = new Map();
-    for (const b of bl) { let i = lanes.findIndex((end) => end <= b.start_min); if (i < 0) { i = lanes.length; lanes.push(0); } lanes[i] = b.end_min; pos.set(b.id, i); }
-    const n = Math.max(1, lanes.length);
+    // les rendez-vous de l'agenda prennent aussi leur place : plus rien ne se superpose
+    const evSpanM = (e) => { const d0 = new Date(e.start_at), st = d0.getHours() * 60 + d0.getMinutes(); return [st, e.end_at ? Math.max(st + 30, new Date(e.end_at).getHours() * 60 + new Date(e.end_at).getMinutes()) : st + 60]; };
+    const items = [...bl.map((b) => [b.id, b.start_min, b.end_min]), ...evs.map((e) => ["e:" + e.id, ...evSpanM(e)])].sort((a, b) => a[1] - b[1] || b[2] - a[2]);
+    // côte à côte seulement entre créneaux qui se chevauchent vraiment (le reste garde toute la largeur)
+    const pos = new Map(), nOf = new Map();
+    for (let k = 0; k < items.length; ) {
+      let end = items[k][2], j = k; while (j + 1 < items.length && items[j + 1][1] < end) { j++; end = Math.max(end, items[j][2]); }
+      const lanes = [];
+      for (const [id, st, en] of items.slice(k, j + 1)) { let i = lanes.findIndex((e2) => e2 <= st); if (i < 0) { i = lanes.length; lanes.push(0); } lanes[i] = en; pos.set(id, i); }
+      for (const [id] of items.slice(k, j + 1)) nOf.set(id, lanes.length);
+      k = j + 1;
+    }
+    const n = 1;
     const laneBottom = []; // un créneau très court reste lisible : le suivant se décale juste en dessous
     return `<div class="pcol ${p.id === S.me.id ? "mine" : "theirs"}" data-col="${p.id}" style="height:${H}px">
       ${evs.map((e) => { const d0 = new Date(e.start_at), st = d0.getHours() * 60 + d0.getMinutes(), en = e.end_at ? new Date(e.end_at).getHours() * 60 + new Date(e.end_at).getMinutes() : st + 60;
         const top = (Math.max(st, h0 * 60) - h0 * 60) * PX, hh = Math.max(18, (Math.min(en, h1 * 60) - Math.max(st, h0 * 60)) * PX);
-        return en <= h0 * 60 || st >= h1 * 60 ? "" : `<div class="pevent" style="top:${top}px;height:${Math.max(16, (Math.min(en, h1 * 60) - Math.max(st, h0 * 60)) * PX)}px"><time>${minLabel(st)}</time> ${esc(e.title)}</div>`; }).join("")}
+        const li = pos.get("e:" + e.id) || 0, n = nOf.get("e:" + e.id) || 1;
+        return en <= h0 * 60 || st >= h1 * 60 ? "" : `<div class="pevent" style="top:${top}px;height:${Math.max(16, (Math.min(en, h1 * 60) - Math.max(st, h0 * 60)) * PX)}px;left:calc(${(li / n) * 100}% + 2px);right:auto;width:calc(${100 / n}% - 5px)"><time>${minLabel(st)}</time> ${esc(e.title)}</div>`; }).join("")}
       ${kids().flatMap((kd) => ["depose", "recupere"].map((kind) => { const c = careFor(kd, day, kind); if (!c || c.who !== p.id || c.time_min < h0 * 60 || c.time_min >= h1 * 60) return "";
-        return `<div class="pkid" style="top:${(c.time_min - h0 * 60) * PX - 8}px;--c:${esc(kd.color)}" title="${kind === "depose" ? "Dépose" : "Récupère"} ${esc(kd.name)}">${kind === "depose" ? "🎒" : "🚗"} <time>${minLabel(c.time_min)}</time> ${esc(kd.name)}</div>`; })).join("")}
+        return `<div class="pkid" style="top:${(c.time_min - h0 * 60) * PX - 8}px;--c:${esc(kd.color)}" title="${kind === "depose" ? "Dépose" : "Récupère"} ${esc(kd.name)} à ${minLabel(c.time_min)}">${kind === "depose" ? "🎒" : "🚗"}${kids().length > 1 ? `<b>${esc(kd.name.charAt(0))}</b>` : ""}</div>`; })).join("")}
       ${bl.map((b) => { const [ic] = PLAN_KINDS[b.kind] || PLAN_KINDS.autre; const color = p.color; // la couleur de la personne
         const st = Math.max(b.start_min, h0 * 60), en = Math.min(b.end_min, h1 * 60); if (en <= st) return "";
-        const i = pos.get(b.id), top = Math.max((st - h0 * 60) * PX, laneBottom[i] || 0);
+        const i = pos.get(b.id), n = nOf.get(b.id) || 1, top = Math.max((st - h0 * 60) * PX, laneBottom[i] || 0);
         const hh = Math.max(17, (en - h0 * 60) * PX - top); laneBottom[i] = top + hh;
         return `<div class="pblock k-${esc(b.kind)} ${b.fromAgenda ? "from-ag" : ""} ${b.away ? "" : "home"} ${hh < 30 ? "thin" : ""} ${b.exception_of ? "exc" : ""} ${b.cancelled ? "cancel" : ""}" data-blk="${b.id}" title="${b.exception_of ? "Changement exceptionnel" : ""}" style="top:${top}px;height:${hh - 2}px;left:${(i / n) * 100}%;width:calc(${100 / n}% - 3px);--c:${color}">
           <b>${b.exception_of ? '<i class="exc-ic">⚡</i>' : ""}${b.cancelled ? "Annulé · " : `<time>${minLabel(b.start_min)}</time> `}<span class="kic">${ic}</span>${esc(b.label)}${hh < 30 && !b.cancelled ? ` <small>→ ${minLabel(b.end_min)}</small>` : ""}</b>${hh >= 30 && !b.cancelled ? `<small>→ ${minLabel(b.end_min)}${b.weekdays ? " · " + rythme(b.every_weeks) : b.exception_of ? " · exceptionnel" : ""}</small>` : ""}${hh >= 44 && b.note ? `<small>${esc(b.note)}</small>` : ""}</div>`; }).join("")}
@@ -4473,7 +4493,7 @@ function viewPlanning() {
       ${S.partner ? `<div class="psum-row together">💞 <b>Ensemble à la maison</b><span>${together.length ? together.map(([a, b]) => `${minLabel(a)} → ${minLabel(b)}`).join(" · ") : "pas de créneau commun ce jour-là"}</span></div>` : ""}
     </div>
     <div class="plegend">${people.map((p) => `<span><i style="background:${esc(p.color)}"></i><b>${esc(p.id === S.me.id ? "Moi" : p.display_name)}</b></span>`).join("")}<span><i class="ev"></i>📅 Agenda</span></div>
-    <div class="plegend kinds">${Object.values(PLAN_KINDS).map(([ic, l]) => `<span>${ic} ${l.split(" (")[0]}</span>`).join("")}<span>Plus clair = trajet · rayé = à la maison · ⚡ = changement</span></div>
+    <div class="plegend kinds">${Object.values(PLAN_KINDS).map(([ic, l]) => `<span>${ic} ${l.split(" (")[0]}</span>`).join("")}<span>Plus clair = trajet ou à la maison · bordure = activité de l'agenda · ⚡ = changement</span></div>
     <div class="switch"><span>Afficher aussi la nuit (0h – 6h)</span><input type="checkbox" id="p-night" ${h0 === 0 ? "checked" : ""}></div>
     <p class="hint">Touche ta colonne à l'heure voulue pour ajouter un créneau (par 15 min). Les créneaux « absent » comptent pour les heures de départ et de retour. ${S.partner ? `Le planning de ${esc(S.partner.display_name)} se modifie depuis son téléphone.` : ""}</p>`;
   return {
@@ -5517,6 +5537,7 @@ window.NousDeux = { S, get api() { return api; } }; // pratique pour déboguer
 /* ------------------------------------------------------------------ */
 // À chaque nouvelle version : ajouter une entrée EN HAUT de cette liste.
 const CHANGELOG = [
+  ["4.16.1", "4 déc.", ["✏️ Listes : chaque élément se modifie avec le petit crayon", "🕒 Planning : les rendez-vous de l'agenda se placent à côté des créneaux, plus rien ne se superpose", "🎨 Les activités venues de l'agenda ont leur propre couleur (plus de rayures)"]],
   ["4.16.0", "3 déc.", ["🌙 Les nuits : qui se lève pour les enfants, dans le Planning (une nuit, certains jours, ou une nuit sur deux)", "Le récap du soir dit qui se lève cette nuit"]],
   ["4.15.2", "2 déc.", ["📱 iPhone : les fenêtres (nouvelle tâche, événement…) défilent correctement, même clavier ouvert", "👇 Glisse une fenêtre vers le bas pour la fermer"]],
   ["4.15.0", "2 déc.", ["📝 Les notes et le suivi s'affichent directement sous chaque tâche", "💬 Le bouton bulle sur une tâche ouvre tout le suivi et permet d'en ajouter sans ouvrir la fiche"]],
@@ -5558,7 +5579,7 @@ setTimeout(whatsNew, 2500);
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "4.16.0";
+const APP_VERSION = "4.16.1";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;
