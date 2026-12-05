@@ -1154,3 +1154,8 @@ body.sheet-open { position: fixed; left: 0; right: 0; overflow: hidden; }
 .pkid { padding: 0 5px; max-width: none; display: flex; align-items: center; gap: 2px; font-size: 11px; }
 .pkid b { font-size: 10px; }
 .pevent { z-index: 3; background: var(--card); }
+
+/* v4.16.2 : listes de courses toujours visibles */
+.top-btns { display: flex; gap: 8px; }
+.chips.wrap { flex-wrap: wrap; overflow: visible; }
+.chips .add-list { border-style: dashed !important; color: var(--accent); font-weight: 700; }

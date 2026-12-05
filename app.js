@@ -1590,11 +1590,11 @@ function viewShopping() {
 
   const html = `
     <div class="top"><div><h1>Courses</h1><div class="sub">${todo.length} à acheter${inCart.length ? ` · ${inCart.length} dans le caddie` : ""}</div></div>
-      ${list ? `<button class="icon-btn" id="list-menu" title="Gérer la liste">⋯</button>` : ""}</div>
-    <div class="chips">${lists.map((l) => {
+      <div class="top-btns"><button class="icon-btn" id="new-list2" title="Nouvelle liste de courses" aria-label="Nouvelle liste">${icon("plus", 20)}</button>${list ? `<button class="icon-btn" id="list-menu" title="Gérer la liste">⋯</button>` : ""}</div></div>
+    <div class="chips wrap shop-lists">${lists.map((l) => {
       const n = S.shopping_items.filter((i) => i.list_id === l.id && !i.checked).length;
       return `<button data-list="${l.id}" class="${l.id === S.listId ? "on" : ""}">${esc(l.icon)} ${esc(l.name)}${n ? ` · ${n}` : ""}</button>`;
-    }).join("")}<button id="new-list">＋ Liste</button></div>
+    }).join("")}<button id="new-list" class="add-list">＋ Nouvelle liste</button></div>
     ${list ? `
       <form class="add-bar" id="add-form"><input id="add-item" autocomplete="off" autocorrect="off" placeholder="Ajouter… (ex : 2 baguettes)" enterkeyhint="done"><button aria-label="Ajouter">+</button></form>
       <div class="ac" id="ac" hidden></div>
@@ -1612,6 +1612,7 @@ function viewShopping() {
     mount(root) {
       $$("[data-list]", root).forEach((b) => (b.onclick = () => { S.listId = b.dataset.list; render(); }));
       $("#new-list", root).onclick = () => listSheet(null);
+      $("#new-list2", root).onclick = () => listSheet(null);
       $("#list-menu", root)?.addEventListener("click", () => listSheet(list));
       const form = $("#add-form", root);
       if (form) form.onsubmit = async (e) => {
@@ -5537,6 +5538,7 @@ window.NousDeux = { S, get api() { return api; } }; // pratique pour déboguer
 /* ------------------------------------------------------------------ */
 // À chaque nouvelle version : ajouter une entrée EN HAUT de cette liste.
 const CHANGELOG = [
+  ["4.16.2", "5 déc.", ["🛒 Courses : le bouton « ＋ » en haut crée une nouvelle liste (Supermarché, Pharmacie, Bricolage…) et toutes les listes restent visibles"]],
   ["4.16.1", "4 déc.", ["✏️ Listes : chaque élément se modifie avec le petit crayon", "🕒 Planning : les rendez-vous de l'agenda se placent à côté des créneaux, plus rien ne se superpose", "🎨 Les activités venues de l'agenda ont leur propre couleur (plus de rayures)"]],
   ["4.16.0", "3 déc.", ["🌙 Les nuits : qui se lève pour les enfants, dans le Planning (une nuit, certains jours, ou une nuit sur deux)", "Le récap du soir dit qui se lève cette nuit"]],
   ["4.15.2", "2 déc.", ["📱 iPhone : les fenêtres (nouvelle tâche, événement…) défilent correctement, même clavier ouvert", "👇 Glisse une fenêtre vers le bas pour la fermer"]],
@@ -5579,7 +5581,7 @@ setTimeout(whatsNew, 2500);
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "4.16.1";
+const APP_VERSION = "4.16.2";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;
