@@ -5531,12 +5531,13 @@ setInterval(() => { if (S.household && !$("#sheet-root").children.length && docu
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
   navigator.serviceWorker.register("sw.js").catch(() => {});
 }
-window.NousDeux = { S, get api() { return api; } }; // pratique pour déboguer
+window.NousDeux = { S, get api() { return api; }, dayRecapSheet }; // pratique pour déboguer
 /* ------------------------------------------------------------------ */
 /* v4.14 : « Quoi de neuf ? » après chaque mise à jour                  */
 /* ------------------------------------------------------------------ */
 // À chaque nouvelle version : ajouter une entrée EN HAUT de cette liste.
 const CHANGELOG = [
+  ["4.18.0", "7 déc.", ["☀️ Ma journée : à la première ouverture du jour, une petite fenêtre résume l'essentiel (planning, enfants, rendez-vous, tâches, courses, nuit)"]],
   ["4.17.0", "7 déc.", ["Planning : heures, résumé du jour et légende réalignés et espacés, plus rien ne se chevauche", "Planning : tu choisis la couleur d'un créneau (tous les créneaux du même nom la prennent)"]],
   ["4.16.2", "5 déc.", ["🛒 Courses : le bouton « ＋ » en haut crée une nouvelle liste (Supermarché, Pharmacie, Bricolage…) et toutes les listes restent visibles"]],
   ["4.16.1", "4 déc.", ["✏️ Listes : chaque élément se modifie avec le petit crayon", "🕒 Planning : les rendez-vous de l'agenda se placent à côté des créneaux, plus rien ne se superpose", "🎨 Les activités venues de l'agenda ont leur propre couleur (plus de rayures)"]],
@@ -5575,13 +5576,69 @@ function whatsNew(tries = 0) {
   whatsNewSheet(seen || "4.12.0");
 }
 setTimeout(whatsNew, 2500);
+
+/* ------------------------------------------------------------------ */
+/* v4.18 : « Ma journée » — récap à la première ouverture du jour      */
+/* ------------------------------------------------------------------ */
+const DAY_KEY = "nousdeux-jour";
+function dayRecapSheet() {
+  const now = new Date(), today = startOfDay(now), h = now.getHours();
+  const people = [S.me, ...(S.partner ? [S.partner] : [])];
+  const who = (id) => (id === S.me.id ? "moi" : esc(personName(id)));
+  const sec = (ic, title, body, href) => `<a class="dr-s" ${href ? `href="#${href}"` : ""}><span class="dr-i">${ic}</span><span class="dr-b"><small>${title}</small>${body}</span></a>`;
+  const out = [];
+  // planning : départ / retour de chacun
+  if ((S.schedule_blocks || []).length || allEvents().some((e) => sameDay(e.start_at, today) && isActivity(e)))
+    out.push(sec("🕒", "Planning", people.map((p) => `<span class="dr-l"><i class="dot" style="background:${esc(p.color)}"></i><b>${p.id === S.me.id ? "Moi" : esc(p.display_name)}</b> ${daySummary(p.id, today).text}</span>`).join(""), "planning"));
+  // enfants
+  const kd = kids().map((k) => { const dep = careFor(k, today, "depose"), rec = careFor(k, today, "recupere");
+    return dep || rec ? `<span class="dr-l"><b>${esc(k.name)}</b> ${dep ? `🎒 ${minLabel(dep.time_min)} ${who(dep.who)}` : ""}${dep && rec ? " · " : ""}${rec ? `🚗 ${minLabel(rec.time_min)} ${who(rec.who)}` : ""}</span>` : ""; }).filter(Boolean);
+  if (kd.length) out.push(sec("👶", "Enfants", kd.join(""), "enfants"));
+  // rendez-vous du jour
+  const evs = allEvents().filter((e) => sameDay(e.start_at, today) && !isActivity(e)).sort((a, b) => Number(!!b.all_day) - Number(!!a.all_day) || a.start_at.localeCompare(b.start_at));
+  if (evs.length) out.push(sec("📅", "Rendez-vous", evs.slice(0, 5).map((e) => `<span class="dr-l"><b>${e.all_day ? "Journée" : hm(new Date(e.start_at))}</b> ${esc(e.title)}${e.owner_id && e.owner_id !== S.me.id ? ` <em>· ${esc(personName(e.owner_id))}</em>` : ""}</span>`).join("") + (evs.length > 5 ? `<span class="dr-l muted">+ ${evs.length - 5} autre${evs.length > 6 ? "s" : ""}</span>` : ""), "agenda"));
+  // tâches du jour et en retard
+  const eod = new Date(today.getTime() + 864e5);
+  const tk = S.tasks.filter((t) => !t.done && t.due_at && new Date(t.due_at) < eod && (!t.assignee_id || t.assignee_id === S.me.id)).sort((a, b) => a.due_at.localeCompare(b.due_at));
+  if (tk.length) out.push(sec("✅", `Tâches (${tk.length})`, tk.slice(0, 4).map((t) => `<span class="dr-l">${new Date(t.due_at) < today ? '<em class="late">en retard</em> ' : ""}${esc(t.title)}</span>`).join("") + (tk.length > 4 ? `<span class="dr-l muted">+ ${tk.length - 4} autre${tk.length > 5 ? "s" : ""}</span>` : ""), "taches"));
+  // santé du jour ou en retard
+  const hl = (S.health_items || []).filter((x) => !x.done_date && x.due_date && dateFromYMD(x.due_date) <= today);
+  if (hl.length) out.push(sec("🩺", "Santé", hl.slice(0, 3).map((x) => `<span class="dr-l">${esc(x.title)}${healthWho(x) ? ` <em>· ${esc(healthWho(x))}</em>` : ""}</span>`).join(""), "sante"));
+  // courses, messages
+  const shop = (S.shopping_items || []).filter((i) => !i.checked).length;
+  const msg = (S.love_notes || []).filter((n) => n.from_id !== S.me.id && !n.read_at).length;
+  if (shop) out.push(sec("🛒", "Courses", `<span class="dr-l"><b>${shop}</b> article${shop > 1 ? "s" : ""} à acheter</span>`, "courses"));
+  if (msg) out.push(sec("💌", "Messages", `<span class="dr-l"><b>${msg}</b> message${msg > 1 ? "s" : ""} pas lu${msg > 1 ? "s" : ""}</span>`, "mots"));
+  // la nuit prochaine
+  const nw = nightWho(today);
+  if (nw) out.push(sec("🌙", "Cette nuit", `<span class="dr-l"><b>${nw === S.me.id ? "C'est moi" : esc(personName(nw))}</b> ${nw === S.me.id ? "qui me lève" : "se lève"} pour les enfants</span>`, "planning"));
+  const hello = h < 6 ? "Bonne nuit" : h < 18 ? "Bonjour" : "Bonsoir";
+  openSheet(`<h3>${hello} ${esc(S.me.display_name || "")} 👋</h3>
+    <p class="hint dr-date">${esc(fmtDay.format(today).replace(/^./, (c) => c.toUpperCase()))}</p>
+    <div class="dr">${out.join("") || `<div class="empty">Journée tranquille : rien de prévu 🌿</div>`}</div>
+    <button class="btn" type="button" id="dr-ok">C'est parti</button>`, (r) => {
+    $("#dr-ok", r).onclick = closeSheet;
+    $$(".dr-s[href]", r).forEach((a) => (a.onclick = () => closeSheet()));
+  });
+}
+function dayRecap(tries = 0) {
+  if (DEMO) return;
+  const k = ymd(new Date());
+  if (store.get(DAY_KEY, null) === k) return;
+  if (!S.me || $("#sheet-root")?.children.length || document.visibilityState !== "visible") { if (tries < 40) setTimeout(() => dayRecap(tries + 1), 1500); return; }
+  store.set(DAY_KEY, k);
+  dayRecapSheet();
+}
+setTimeout(dayRecap, 1800);
+// la fenêtre se rouvre aussi au retour dans l'appli le lendemain (appli restée en mémoire)
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") setTimeout(dayRecap, 600); });
 /* ------------------------------------------------------------------ */
 /* Mise à jour automatique sur les deux téléphones                     */
 /* ------------------------------------------------------------------ */
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "4.17.0";
+const APP_VERSION = "4.18.0";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;

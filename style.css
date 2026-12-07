@@ -1188,3 +1188,16 @@ body.sheet-open { position: fixed; left: 0; right: 0; overflow: hidden; }
 .plegend.kinds > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .plegend-note { grid-column: 1 / -1; margin: 2px 0 0; font-size: 12px; line-height: 1.5; }
 .switch + .hint, .plegend + .switch { margin-top: 6px; }
+
+/* v4.18 — Ma journée */
+.dr-date { margin: -4px 0 14px; }
+.dr { display: grid; gap: 8px; margin-bottom: 16px; }
+.dr-s { display: grid; grid-template-columns: 34px 1fr; gap: 10px; align-items: start; padding: 11px 12px; border-radius: 14px; background: var(--bg); color: inherit; text-decoration: none; }
+.dr-i { font-size: 22px; line-height: 1.2; text-align: center; }
+.dr-b { display: grid; gap: 3px; min-width: 0; }
+.dr-b small { font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.dr-l { font-size: 14.5px; line-height: 1.4; overflow-wrap: anywhere; }
+.dr-l .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+.dr-l em { font-style: normal; color: var(--muted); font-size: 13px; }
+.dr-l em.late { color: var(--danger); font-weight: 700; }
+.dr-l.muted { color: var(--muted); }
