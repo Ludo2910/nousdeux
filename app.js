@@ -681,6 +681,7 @@ const SVG = {
   check: '<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="M8 12.5l3 3 5-6"/>',
   dots: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  mug: '<path d="M5 9h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5z"/><path d="M16 11h1.5a2.5 2.5 0 0 1 0 5H16"/><path d="M8.5 3.5v2.5M12.5 3.5v2.5"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M4.6 4.6l1.8 1.8M17.6 17.6l1.8 1.8M2.5 12H5M19 12h2.5M4.6 19.4l1.8-1.8M17.6 6.4l1.8-1.8"/>',
   book: '<path d="M5 4.5h9a3 3 0 0 1 3 3V20H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h9"/><path d="M9 8h5"/>',
   health: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/><path d="M8.5 11.5h2l1-2 1.5 4 1-2h1.5"/>',
@@ -2748,7 +2749,7 @@ const WALLS = {
 const WALL_KEY = "nousdeux-fond";
 const wall = () => { const w = store.get(WALL_KEY, "aurore"); return w.startsWith("data:") ? `center / cover no-repeat url("${w}")` : WALLS[w] || WALLS.aurore; };
 // [route ou action, nom, icône, couleur]
-const APP_COLORS = { recap: "#5856D6", jour: "#FF9500", agenda: "#FF3B30", courses: "#34C759", taches: "#0A84FF", mots: "#30B0C7", planning: "#AF52DE", enfants: "#F59F00", sante: "#FF2D55", recettes: "#FF9500", moments: "#5856D6", maison: "#2E9E62", listes: "#34C759", coffre: "#8E8E93", recherche: "#636366", reglages: "#8E8E93", notifications: "#FF3B30", agendas: "#1E7BE6", raccourcis: "#0A84FF", sauvegarde: "#5856D6", activite: "#FF9500" };
+const APP_COLORS = { resume: "#FFB000", recap: "#5856D6", jour: "#FF9500", agenda: "#FF3B30", courses: "#34C759", taches: "#0A84FF", mots: "#30B0C7", planning: "#AF52DE", enfants: "#F59F00", sante: "#FF2D55", recettes: "#FF9500", moments: "#5856D6", maison: "#2E9E62", listes: "#34C759", coffre: "#8E8E93", recherche: "#636366", reglages: "#8E8E93", notifications: "#FF3B30", agendas: "#1E7BE6", raccourcis: "#0A84FF", sauvegarde: "#5856D6", activite: "#FF9500" };
 const FOLDERS = {
   famille: ["Famille", ["enfants", "sante", "recettes", "moments"]],
   reglages_f: ["Réglages", ["reglages", "notifications", "agendas", "raccourcis", "sauvegarde", "activite"]],
@@ -2780,7 +2781,7 @@ function appBadge(k) {
   if (FOLDERS[k]) { const n = folderApps(k).reduce((s, x) => s + (Number(appBadge(x)) || 0), 0); return n || (folderApps(k).some((x) => appBadge(x) === "!") ? "!" : 0); }
   return 0;
 }
-const appIcon = (k) => ({ jour: "sun", rentre: "car", ajouter: "plus" }[k] || ROUTE_ICON[k] || "dots");
+const appIcon = (k) => ({ jour: "sun", rentre: "car", ajouter: "plus", resume: "mug" }[k] || ROUTE_ICON[k] || "dots");
 function appTile(k, label, color, extra = "") {
   const b = appBadge(k);
   const inner = FOLDERS[k]
@@ -2788,16 +2789,16 @@ function appTile(k, label, color, extra = "") {
     : `<span class="app-ic" style="background:${color}">${icon(appIcon(k), 28, 2)}</span>`;
   return `<button class="app" data-app="${k}" ${extra}>${inner}${b ? `<b class="app-badge">${b}</b>` : ""}<span class="app-l">${esc(label)}</span></button>`;
 }
-const APP_LIST = { recap: "Récap", jour: "Ma journée", agenda: "Agenda", courses: "Courses", taches: "Tâches", mots: "Messages", planning: "Planning", famille: "Famille", rentre: "Je rentre",
+const APP_LIST = { recap: "Récap", jour: "Ma journée", resume: "Résumé", agenda: "Agenda", courses: "Courses", taches: "Tâches", mots: "Messages", planning: "Planning", famille: "Famille", rentre: "Je rentre",
   maison: "Maison", listes: "Listes", coffre: "Coffre", recherche: "Recherche", ajouter: "Ajouter", reglages_f: "Réglages",
   enfants: "Enfants", sante: "Santé", recettes: "Recettes", moments: "Moments", notifications: "Notifications", agendas: "Agendas", raccourcis: "Raccourcis", sauvegarde: "Sauvegarde", activite: "Activité", reglages: "Réglages", plus: "Plus" };
-const APP_DEFAULT = ["jour", "agenda", "courses", "taches", "mots", "planning", "famille", "rentre", "maison", "listes", "coffre", "recherche", "ajouter", "reglages_f", "recap"];
+const APP_DEFAULT = ["jour", "resume", "agenda", "courses", "taches", "mots", "planning", "famille", "rentre", "maison", "listes", "coffre", "recherche", "ajouter", "reglages_f", "recap"];
 const APPS_KEY = "nousdeux-icones", DOCK_KEY = "nousdeux-dock", DOCK_DEFAULT = ["accueil", "agenda", "courses", "taches", "mots"];
 function appLayout() {
   const saved = store.get(APPS_KEY, null);
   let order = (saved?.order || APP_DEFAULT).filter((k) => APP_LIST[k]);
   const hidden = (saved?.hidden || []).filter((k) => APP_LIST[k]);
-  for (const k of APP_DEFAULT) if (!order.includes(k) && !hidden.includes(k)) order.push(k);
+  for (const k of APP_DEFAULT) if (!order.includes(k) && !hidden.includes(k)) { const at = order.indexOf(APP_DEFAULT[APP_DEFAULT.indexOf(k) - 1]); order.splice(at >= 0 ? at + 1 : order.length, 0, k); }
   return { order, hidden };
 }
 const saveLayout = (l) => store.set(APPS_KEY, l);
@@ -2957,6 +2958,7 @@ function openApp(k) {
   if (FOLDERS[k]) return folderSheet(k);
   if (k === "rentre") return homeSheetEta();
   if (k === "ajouter") return addSheet();
+  if (k === "resume") return dayRecapSheet();
   location.hash = k;
 }
 function folderSheet(k, editing = false) {
@@ -2977,7 +2979,7 @@ function folderSheet(k, editing = false) {
     $$(".app[data-app]", grid).forEach((b) => b.insertAdjacentHTML("beforeend", `<i class="f-out" data-out="${b.dataset.app}" aria-label="Mettre sur l'accueil">↗</i>`));
     $$("[data-out]", grid).forEach((o) => o.addEventListener("click", (e) => { e.stopPropagation(); appOutOfFolder(k, o.dataset.out); toast(`↗ ${APP_LIST[o.dataset.out]} est sur l'accueil`); folderSheet(k, true); render(); }));
     $("[data-fadd]", grid).onclick = () => {
-      const home = appLayout().order.filter((x) => !FOLDERS[x] && !["ajouter", "recherche", "rentre"].includes(x));
+      const home = appLayout().order.filter((x) => !FOLDERS[x] && !["ajouter", "recherche", "rentre", "resume"].includes(x));
       openSheet(`<h3>Mettre dans « ${esc(name)} »</h3><div class="apps in sheet-apps">${home.map((x) => `<button class="app" data-in="${x}"><span class="app-ic" style="background:${APP_COLORS[x] || "#8E8E93"}">${icon(appIcon(x), 28, 2)}</span><span class="app-l dark">${esc(APP_LIST[x])}</span></button>`).join("")}</div>`, (r) => {
         $$("[data-in]", r).forEach((b) => (b.onclick = () => { appIntoFolder(k, b.dataset.in); closeSheet(); folderSheet(k, true); render(); }));
       });
@@ -5537,6 +5539,7 @@ window.NousDeux = { S, get api() { return api; }, dayRecapSheet }; // pratique p
 /* ------------------------------------------------------------------ */
 // À chaque nouvelle version : ajouter une entrée EN HAUT de cette liste.
 const CHANGELOG = [
+  ["4.18.1", "7 déc.", ["☀️ Nouvelle icône « Résumé du jour » sur l'accueil : rouvre la fenêtre de la journée quand tu veux"]],
   ["4.18.0", "7 déc.", ["☀️ Ma journée : à la première ouverture du jour, une petite fenêtre résume l'essentiel (planning, enfants, rendez-vous, tâches, courses, nuit)"]],
   ["4.17.0", "7 déc.", ["Planning : heures, résumé du jour et légende réalignés et espacés, plus rien ne se chevauche", "Planning : tu choisis la couleur d'un créneau (tous les créneaux du même nom la prennent)"]],
   ["4.16.2", "5 déc.", ["🛒 Courses : le bouton « ＋ » en haut crée une nouvelle liste (Supermarché, Pharmacie, Bricolage…) et toutes les listes restent visibles"]],
@@ -5638,7 +5641,7 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "4.18.0";
+const APP_VERSION = "4.18.1";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;
