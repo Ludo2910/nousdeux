@@ -1159,3 +1159,32 @@ body.sheet-open { position: fixed; left: 0; right: 0; overflow: hidden; }
 .top-btns { display: flex; gap: 8px; }
 .chips.wrap { flex-wrap: wrap; overflow: visible; }
 .chips .add-list { border-style: dashed !important; color: var(--accent); font-weight: 700; }
+
+/* v4.17 — Planning : tout lisible, aligné, espacé */
+.pgrid, .pgrid-head { grid-template-columns: 38px 1fr 1fr; gap: 8px; }
+.paxis span { right: 4px; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1; }
+.paxis span:first-child { transform: translateY(0); }
+.pnow { left: 38px; }
+.pblock { padding: 4px 7px; }
+.pblock.thin { padding: 0 7px; }
+.pblock.haskid b, .pblock.haskid small { padding-right: 30px; }
+.pblock b, .pevent { text-overflow: ellipsis; }
+.pkid { right: 3px; height: 18px; line-height: 18px; padding: 0 6px; font-size: 11px; border: 1.5px solid #fff; }
+.pevent { padding: 2px 6px; }
+/* résumé du jour : trois colonnes alignées */
+.psum { display: grid; grid-template-columns: 12px max-content 1fr; column-gap: 10px; row-gap: 12px; align-items: baseline; padding: 16px; }
+.psum .group-title { grid-column: 1 / -1; margin: 0 0 2px; }
+.psum-row { display: contents; }
+.psum-row .dot { align-self: center; justify-self: center; }
+.psum-row > b { font-size: 15px; }
+.psum-row > span:last-child { line-height: 1.45; font-size: 14px; }
+.psum-row.together { display: contents; }
+.psum-sep { grid-column: 1 / -1; height: 1px; background: var(--line); margin: 2px 0; }
+.psum-row .tg-l { grid-column: 1 / -1; font-size: 14px; }
+.psum-row .tg-v { grid-column: 1 / -1; padding-left: 22px; line-height: 1.5; font-size: 14px; font-variant-numeric: tabular-nums; }
+/* légende : colonnes régulières */
+.plegend { gap: 8px 16px; margin: 14px 2px 10px; align-items: center; font-size: 13px; }
+.plegend.kinds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 8px; margin-top: 0; }
+.plegend.kinds > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.plegend-note { grid-column: 1 / -1; margin: 2px 0 0; font-size: 12px; line-height: 1.5; }
+.switch + .hint, .plegend + .switch { margin-top: 6px; }

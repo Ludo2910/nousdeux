@@ -4454,7 +4454,7 @@ function viewPlanning() {
       for (const [id] of items.slice(k, j + 1)) nOf.set(id, lanes.length);
       k = j + 1;
     }
-    const n = 1;
+    const kidY = kids().flatMap((kd) => ["depose", "recupere"].map((kind) => careFor(kd, day, kind))).filter((c) => c && c.who === p.id).map((c) => (c.time_min - h0 * 60) * PX);
     const laneBottom = []; // un créneau très court reste lisible : le suivant se décale juste en dessous
     return `<div class="pcol ${p.id === S.me.id ? "mine" : "theirs"}" data-col="${p.id}" style="height:${H}px">
       ${evs.map((e) => { const d0 = new Date(e.start_at), st = d0.getHours() * 60 + d0.getMinutes(), en = e.end_at ? new Date(e.end_at).getHours() * 60 + new Date(e.end_at).getMinutes() : st + 60;
@@ -4463,11 +4463,11 @@ function viewPlanning() {
         return en <= h0 * 60 || st >= h1 * 60 ? "" : `<div class="pevent" style="top:${top}px;height:${Math.max(16, (Math.min(en, h1 * 60) - Math.max(st, h0 * 60)) * PX)}px;left:calc(${(li / n) * 100}% + 2px);right:auto;width:calc(${100 / n}% - 5px)"><time>${minLabel(st)}</time> ${esc(e.title)}</div>`; }).join("")}
       ${kids().flatMap((kd) => ["depose", "recupere"].map((kind) => { const c = careFor(kd, day, kind); if (!c || c.who !== p.id || c.time_min < h0 * 60 || c.time_min >= h1 * 60) return "";
         return `<div class="pkid" style="top:${(c.time_min - h0 * 60) * PX - 8}px;--c:${esc(kd.color)}" title="${kind === "depose" ? "Dépose" : "Récupère"} ${esc(kd.name)} à ${minLabel(c.time_min)}">${kind === "depose" ? "🎒" : "🚗"}${kids().length > 1 ? `<b>${esc(kd.name.charAt(0))}</b>` : ""}</div>`; })).join("")}
-      ${bl.map((b) => { const [ic] = PLAN_KINDS[b.kind] || PLAN_KINDS.autre; const color = p.color; // la couleur de la personne
+      ${bl.map((b) => { const [ic] = PLAN_KINDS[b.kind] || PLAN_KINDS.autre; const color = colorRule(b.label)?.color || p.color; // couleur choisie pour ce nom, sinon celle de la personne
         const st = Math.max(b.start_min, h0 * 60), en = Math.min(b.end_min, h1 * 60); if (en <= st) return "";
         const i = pos.get(b.id), n = nOf.get(b.id) || 1, top = Math.max((st - h0 * 60) * PX, laneBottom[i] || 0);
         const hh = Math.max(17, (en - h0 * 60) * PX - top); laneBottom[i] = top + hh;
-        return `<div class="pblock k-${esc(b.kind)} ${b.fromAgenda ? "from-ag" : ""} ${b.away ? "" : "home"} ${hh < 30 ? "thin" : ""} ${b.exception_of ? "exc" : ""} ${b.cancelled ? "cancel" : ""}" data-blk="${b.id}" title="${b.exception_of ? "Changement exceptionnel" : ""}" style="top:${top}px;height:${hh - 2}px;left:${(i / n) * 100}%;width:calc(${100 / n}% - 3px);--c:${color}">
+        return `<div class="pblock k-${esc(b.kind)} ${b.fromAgenda ? "from-ag" : ""} ${b.away ? "" : "home"} ${hh < 30 ? "thin" : ""} ${kidY.some((y) => y > top - 10 && y < top + hh + 10) ? "haskid" : ""} ${b.exception_of ? "exc" : ""} ${b.cancelled ? "cancel" : ""}" data-blk="${b.id}" title="${b.exception_of ? "Changement exceptionnel" : ""}" style="top:${top}px;height:${hh - 2}px;left:${(i / n) * 100}%;width:calc(${100 / n}% - 3px);--c:${color}">
           <b>${b.exception_of ? '<i class="exc-ic">⚡</i>' : ""}${b.cancelled ? "Annulé · " : `<time>${minLabel(b.start_min)}</time> `}<span class="kic">${ic}</span>${esc(b.label)}${hh < 30 && !b.cancelled ? ` <small>→ ${minLabel(b.end_min)}</small>` : ""}</b>${hh >= 30 && !b.cancelled ? `<small>→ ${minLabel(b.end_min)}${b.weekdays ? " · " + rythme(b.every_weeks) : b.exception_of ? " · exceptionnel" : ""}</small>` : ""}${hh >= 44 && b.note ? `<small>${esc(b.note)}</small>` : ""}</div>`; }).join("")}
     </div>`;
   };
@@ -4478,23 +4478,19 @@ function viewPlanning() {
     <div class="pgrid-head"><button class="pzoom" id="p-zoom" aria-pressed="${S.planZoom}" title="${S.planZoom ? "Voir toute la journée" : "Agrandir"}">${S.planZoom ? "−" : "+"}</button>${people.map((p) => `<b style="color:${esc(p.color)}">${esc(p.id === S.me.id ? "Moi" : p.display_name)}</b>`).join("")}</div>
     <div class="pgrid" style="height:${H}px">
       ${(() => {
-        const marks = new Map();
-        for (const p of people) for (const b of dayBlocks(p.id, day)) for (const m of [b.start_min, b.end_min])
-          if (m > h0 * 60 && m < h1 * 60 && m % 60 && ![...marks.keys()].some((k) => Math.abs(k - m) * PX < 11)) marks.set(m, p.color);
-        const near = (m) => [...marks.keys()].some((k) => Math.abs(k - m) * PX < 12);
-        const hours = Array.from({ length: h1 - h0 }, (_, i) => h0 + i).filter((h) => !(60 * PX < 22 && h % 2) && !near(h * 60));
-        return `<div class="paxis">${hours.map((h) => `<span style="top:${(h - h0) * 60 * PX}px">${h}h</span>`).join("")}${[...marks].map(([m, c]) => `<span class="pmark" style="top:${(m - h0 * 60) * PX}px;color:${esc(c)}">${minLabel(m)}</span>`).join("")}</div>`;
+        const hours = Array.from({ length: h1 - h0 }, (_, i) => h0 + i).filter((h) => !(60 * PX < 22 && h % 2));
+        return `<div class="paxis">${hours.map((h) => `<span style="top:${(h - h0) * 60 * PX}px">${h}h</span>`).join("")}</div>`;
       })()}
       ${people.map(col).join("")}
       ${sameDay(day, new Date()) && nowM >= h0 * 60 && nowM < h1 * 60 ? `<div class="pnow" style="top:${(nowM - h0 * 60) * PX}px"></div>` : ""}
     </div>
     <div class="card psum">
-      <div class="group-title" style="margin:0 0 6px">${esc(fmtDay.format(day))}</div>
+      <div class="group-title">${esc(fmtDay.format(day))}</div>
       ${people.map((p) => `<div class="psum-row"><span class="dot" style="background:${esc(p.color)}"></span><b>${esc(p.id === S.me.id ? "Moi" : p.display_name)}</b><span>${daySummary(p.id, day).text}</span></div>`).join("")}
-      ${S.partner ? `<div class="psum-row together">💞 <b>Ensemble à la maison</b><span>${together.length ? together.map(([a, b]) => `${minLabel(a)} → ${minLabel(b)}`).join(" · ") : "pas de créneau commun ce jour-là"}</span></div>` : ""}
+      ${S.partner ? `<div class="psum-row together"><i class="psum-sep"></i><span class="tg-l">💞 <b>Ensemble à la maison</b></span><span class="tg-v">${together.length ? together.map(([a, b]) => `${minLabel(a)} → ${minLabel(b)}`).join(" · ") : "pas de créneau commun ce jour-là"}</span></div>` : ""}
     </div>
     <div class="plegend">${people.map((p) => `<span><i style="background:${esc(p.color)}"></i><b>${esc(p.id === S.me.id ? "Moi" : p.display_name)}</b></span>`).join("")}<span><i class="ev"></i>📅 Agenda</span></div>
-    <div class="plegend kinds">${Object.values(PLAN_KINDS).map(([ic, l]) => `<span>${ic} ${l.split(" (")[0]}</span>`).join("")}<span>Plus clair = trajet ou à la maison · bordure = activité de l'agenda · ⚡ = changement</span></div>
+    <div class="plegend kinds">${Object.values(PLAN_KINDS).map(([ic, l]) => `<span>${ic} ${l.split(" (")[0]}</span>`).join("")}<p class="plegend-note">Plus clair = trajet ou à la maison · fond pâle + barre = activité de l'agenda · ⚡ = changement</p></div>
     <div class="switch"><span>Afficher aussi la nuit (0h – 6h)</span><input type="checkbox" id="p-night" ${h0 === 0 ? "checked" : ""}></div>
     <p class="hint">Touche ta colonne à l'heure voulue pour ajouter un créneau (par 15 min). Les créneaux « absent » comptent pour les heures de départ et de retour. ${S.partner ? `Le planning de ${esc(S.partner.display_name)} se modifie depuis son téléphone.` : ""}</p>`;
   return {
@@ -4542,6 +4538,7 @@ function blockSheet(b, ctx = {}) {
       <p class="hint kids-only-hint" hidden>Juste déposer ou récupérer, sans créneau de travail ou autre autour.</p>
       <div class="blk-fields">
       <label class="f">Nom affiché</label><input name="label" required maxlength="40" value="${esc(b?.label || PLAN_KINDS[kind][1].split(" (")[0])}">
+      <label class="f">Couleur <small class="hint">· tous les créneaux du même nom la prennent</small></label>${paletteHTML("", colorRule(b?.label || PLAN_KINDS[kind][1].split(" (")[0])?.color)}
       <div class="two"><div><label class="f">De</label><select name="start">${opts(start, 0, 1425)}</select></div><div><label class="f">À</label><select name="end">${opts(end, 15, 1440)}</select></div></div>
       <div class="switch"><span>🚪 Absent·e de la maison<br><small class="hint">Compte pour les heures de départ et de retour</small></span><input type="checkbox" name="away" ${(b ? b.away : PLAN_KINDS[kind][2]) ? "checked" : ""}></div>
       </div>
@@ -4574,7 +4571,9 @@ function blockSheet(b, ctx = {}) {
     bindSegs(root);
     const f = $("#f", root);
     let k = kind, labelTouched = !!b;
-    f.label.oninput = () => (labelTouched = true);
+    const syncPal = () => { const cur = colorRule(f.label.value)?.color || ""; $$(".ev-pal [data-col]", root).forEach((x) => x.classList.toggle("on", x.dataset.col === cur)); };
+    f.label.oninput = () => { labelTouched = true; syncPal(); };
+    bindPalette(root, () => f.label.value);
     $$("[data-k]", root).forEach((x) => (x.onclick = () => {
       k = x.dataset.k; $$("[data-k]", root).forEach((y) => y.classList.toggle("on", y === x));
       // « Enfants seulement » : pas de créneau, juste dépose / récupère
@@ -4582,7 +4581,7 @@ function blockSheet(b, ctx = {}) {
       $(".blk-fields", root).hidden = ko; $(".kids-only-hint", root).hidden = !ko;
       f.label.required = !ko;
       if (ko) return;
-      if (!labelTouched) f.label.value = PLAN_KINDS[k][1].split(" (")[0];
+      if (!labelTouched) { f.label.value = PLAN_KINDS[k][1].split(" (")[0]; syncPal(); }
       f.away.checked = PLAN_KINDS[k][2];
     }));
     $('.seg[data-seg="rep"]', root).addEventListener("change", () => ($("#wdbox", root).style.display = segVal(root, "rep") === "semaine" ? "" : "none"));
@@ -5538,6 +5537,7 @@ window.NousDeux = { S, get api() { return api; } }; // pratique pour déboguer
 /* ------------------------------------------------------------------ */
 // À chaque nouvelle version : ajouter une entrée EN HAUT de cette liste.
 const CHANGELOG = [
+  ["4.17.0", "7 déc.", ["Planning : heures, résumé du jour et légende réalignés et espacés, plus rien ne se chevauche", "Planning : tu choisis la couleur d'un créneau (tous les créneaux du même nom la prennent)"]],
   ["4.16.2", "5 déc.", ["🛒 Courses : le bouton « ＋ » en haut crée une nouvelle liste (Supermarché, Pharmacie, Bricolage…) et toutes les listes restent visibles"]],
   ["4.16.1", "4 déc.", ["✏️ Listes : chaque élément se modifie avec le petit crayon", "🕒 Planning : les rendez-vous de l'agenda se placent à côté des créneaux, plus rien ne se superpose", "🎨 Les activités venues de l'agenda ont leur propre couleur (plus de rayures)"]],
   ["4.16.0", "3 déc.", ["🌙 Les nuits : qui se lève pour les enfants, dans le Planning (une nuit, certains jours, ou une nuit sur deux)", "Le récap du soir dit qui se lève cette nuit"]],
@@ -5581,7 +5581,7 @@ setTimeout(whatsNew, 2500);
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "4.16.2";
+const APP_VERSION = "4.17.0";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;
