@@ -1254,3 +1254,25 @@ body.sheet-open { position: fixed; left: 0; right: 0; overflow: hidden; }
 .dr-night > span { font-size: 24px; }
 .dr-night small { display: block; font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; opacity: .7; }
 .dr-night b { font-size: 15px; }
+
+/* v4.19 — plus de phrases coupées : on passe à la ligne */
+.wdg b { display: block; -webkit-line-clamp: unset; overflow: visible; overflow-wrap: anywhere; }
+.wdg.wide b { display: -webkit-box; -webkit-line-clamp: 4; overflow: hidden; }
+.wdg .wtxt { gap: 1px; }
+.wdg .wtxt b { font-size: 16px; line-height: 1.25; }
+.wdg .wtxt small { font-size: 13px; opacity: .88; line-height: 1.3; }
+.wdg .wtxt > span { font-size: 12.5px; opacity: .85; }
+.status2 .st { display: grid; gap: 2px; font-size: 15px; font-weight: 700; line-height: 1.3; }
+.status2 .st small { font-size: 13px; font-weight: 500; color: var(--muted); }
+.status2 .st b { font-weight: 700; overflow-wrap: anywhere; }
+.pblock.long b, .pevent.long { white-space: normal; text-overflow: clip; overflow-wrap: anywhere; line-height: 1.2; }
+.pblock.long { overflow: visible; z-index: 3; }
+.pevent.long { overflow: visible; height: auto; }
+.pblock.long.thin { padding: 1px 7px; }
+.row.ev .main .title, .tn-meta, .tile2 small, .noterow b { white-space: normal; text-overflow: clip; overflow: visible; overflow-wrap: anywhere; }
+.favs b { white-space: normal; text-overflow: clip; overflow-wrap: anywhere; text-align: left; line-height: 1.2; }
+.app-l { white-space: normal; max-width: 86px; line-height: 1.15; text-align: center; overflow: visible; text-overflow: clip; }
+.rc .title, .rc .meta { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+.pblock.thin.haskid b small { display: none; }
+.pblock.thin.haskid b { padding-right: 28px; }
+.mw-ev { font-size: 10.5px; letter-spacing: -.15px; padding: 0 2px; }

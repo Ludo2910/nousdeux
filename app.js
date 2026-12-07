@@ -2921,7 +2921,7 @@ function viewSpring() {
   const nextEv = allEvents().filter((e) => new Date(e.start_at) >= (e.all_day ? startOfDay(now) : now) && !isActivity(e)).sort((a, b) => a.start_at.localeCompare(b.start_at))[0];
   const todayEv = allEvents().filter((e) => sameDay(e.start_at, now) && (e.all_day || new Date(e.start_at) >= now) && !isActivity(e)).sort((a, b) => a.start_at.localeCompare(b.start_at));
   const other = S.partner;
-  const otherSt = other && (S.schedule_blocks || []).length ? nowStatus(other.id) : "";
+  const otherP = other && (S.schedule_blocks || []).length ? statusParts(other.id) : null;
   const k0 = kids()[0];
   const care = k0 ? ["depose", "recupere"].map((kd) => careFor(k0, now, kd)).filter(Boolean) : [];
   const unread = (S.love_notes || []).filter((n) => n.from_id !== S.me.id && !n.read_at).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
@@ -2930,7 +2930,7 @@ function viewSpring() {
   const col = (k) => ({ rentre: "#0EA5E9", ajouter: "#1C1C1E" }[k] || APP_COLORS[k] || "#8E8E93");
   const html = `<div class="spring">
     <div class="widgets">
-      <a class="wdg big" href="#jour"><span class="clock" id="sp-clock">${pad(now.getHours())}:${pad(now.getMinutes())}</span><span class="wtxt"><span>${esc(fmtDay.format(now).replace(/^./, (c) => c.toUpperCase()))}</span>${other ? `<b>${esc(other.display_name)} · ${esc(otherSt || "pas de planning")}</b>` : `<b>Bonjour ${esc(S.me.display_name)}</b>`}</span></a>
+      <a class="wdg big" href="#jour"><span class="clock" id="sp-clock">${pad(now.getHours())}:${pad(now.getMinutes())}</span><span class="wtxt"><span>${esc(fmtDay.format(now).replace(/^./, (c) => c.toUpperCase()))}</span>${other ? `<b>${esc(other.display_name)} · ${otherP ? otherP.main : "pas de planning"}</b>${otherP ? otherP.sub.map((x) => `<small>${x}</small>`).join("") : ""}` : `<b>Bonjour ${esc(S.me.display_name)}</b>`}</span></a>
       <a class="wdg" href="#agenda"><small>${nextEv ? esc(shortDay(new Date(nextEv.start_at))) : "Agenda"}</small><b>${nextEv ? esc(nextEv.title) : "Rien de prévu"}</b>${nextEv && !nextEv.all_day ? `<small>${hm(new Date(nextEv.start_at))}${todayEv.length > 1 ? ` · +${todayEv.length - 1} aujourd'hui` : ""}</small>` : ""}</a>
       ${k0 ? `<a class="wdg" href="#enfants"><small>${esc(k0.name)}</small>${care.length ? care.map((c) => `<b>${c.kind === "depose" ? "Dépose" : "Récupère"} ${minLabel(c.time_min)}</b><small>${c.who === S.me.id ? "toi" : esc(personName(c.who))}</small>`).join("") : `<b>Rien de prévu</b><small>aujourd'hui</small>`}</a>`
         : `<a class="wdg" href="#courses"><small>Courses</small><b>${appBadge("courses")} article${appBadge("courses") > 1 ? "s" : ""}</b><small>à acheter</small></a>`}
@@ -4308,26 +4308,27 @@ function togetherIntervals(date) {
   if (cur < 1440) out.push([cur, 1440]);
   return out.filter(([a, b]) => b - a >= 30);
 }
-function nowStatus(pid) {
+function statusParts(pid) {
   const now = new Date(), m = now.getHours() * 60 + now.getMinutes();
   const bl = dayBlocks(pid, now);
   const cur = bl.filter((b) => b.start_min <= m && m < b.end_min).sort((a, b) => Number(b.away) - Number(a.away))[0];
   const aw = awayIntervals(pid, now);
+  const inAway = aw.find(([a, b]) => a <= m && m < b);
   if (cur) {
     const [ic] = PLAN_KINDS[cur.kind] || PLAN_KINDS.autre;
-    const inAway = aw.find(([a, b]) => a <= m && m < b);
-    return `${ic} ${esc(cur.label)} jusqu'à ${minLabel(cur.end_min)}${inAway && inAway[1] > cur.end_min ? ` · rentre à ${minLabel(inAway[1])}` : inAway ? ` · rentre à ${minLabel(inAway[1])}` : ""}`;
+    return { main: `${ic} ${esc(cur.label)}`, sub: [`jusqu'à ${minLabel(cur.end_min)}`, ...(inAway ? [`rentre à ${minLabel(inAway[1])}`] : [])] };
   }
-  const inAway = aw.find(([a, b]) => a <= m && m < b);
-  if (inAway) return `🚪 Absent·e · rentre à ${minLabel(inAway[1])}`;
+  if (inAway) return { main: "🚪 Absent·e", sub: [`rentre à ${minLabel(inAway[1])}`] };
   const next = aw.find(([a]) => a > m);
   const nb = next && bl.find((b) => b.away && b.start_min === next[0]);
-  return `🏠 À la maison${next ? ` · repart à ${minLabel(next[0])}${nb ? ` (${esc(nb.label)})` : ""}` : ""}`;
+  return { main: "🏠 À la maison", sub: next ? [`repart à ${minLabel(next[0])}${nb ? ` · ${esc(nb.label)}` : ""}`] : [] };
 }
+const statusHTML = (p) => `<b>${p.main}</b>${p.sub.map((x) => `<small>${x}</small>`).join("")}`;
+const nowStatus = (pid) => { const p = statusParts(pid); return [p.main, ...p.sub].join(" · "); };
 function blockWhereIs() {
   if (!S.partner && !(S.schedule_blocks || []).length) return "";
   const t = (S.schedule_blocks || []).length ? togetherIntervals(new Date()).filter(([, b]) => b > new Date().getHours() * 60 + new Date().getMinutes()) : [];
-  const status = (m) => (S.schedule_blocks || []).length ? nowStatus(m.id) : "Pas de planning";
+  const status = (m) => (S.schedule_blocks || []).length ? statusHTML(statusParts(m.id)) : "<b>Pas de planning</b>";
   return `<a class="card status2" href="#planning">${S.members.map((m) => `<div><div class="who">${avatar(m, 22)}<span>${esc(m.id === S.me.id ? "Toi" : m.display_name)}</span></div><div class="st">${status(m)}</div></div>`).join("")}</a>
     ${t.length ? `<div class="hint" style="margin:-6px 4px 14px">Ensemble à la maison : ${t.map(([a, b]) => `${minLabel(a)} → ${minLabel(b)}`).join(", ")}</div>` : ""}`;
 }
@@ -4462,14 +4463,14 @@ function viewPlanning() {
       ${evs.map((e) => { const d0 = new Date(e.start_at), st = d0.getHours() * 60 + d0.getMinutes(), en = e.end_at ? new Date(e.end_at).getHours() * 60 + new Date(e.end_at).getMinutes() : st + 60;
         const top = (Math.max(st, h0 * 60) - h0 * 60) * PX, hh = Math.max(18, (Math.min(en, h1 * 60) - Math.max(st, h0 * 60)) * PX);
         const li = pos.get("e:" + e.id) || 0, n = nOf.get("e:" + e.id) || 1;
-        return en <= h0 * 60 || st >= h1 * 60 ? "" : `<div class="pevent" style="top:${top}px;height:${Math.max(16, (Math.min(en, h1 * 60) - Math.max(st, h0 * 60)) * PX)}px;left:calc(${(li / n) * 100}% + 2px);right:auto;width:calc(${100 / n}% - 5px)"><time>${minLabel(st)}</time> ${esc(e.title)}</div>`; }).join("")}
+        return en <= h0 * 60 || st >= h1 * 60 ? "" : `<div class="pevent ${e.title.length > 13 ? "long" : ""}" style="top:${top}px;min-height:${Math.max(16, (Math.min(en, h1 * 60) - Math.max(st, h0 * 60)) * PX)}px;left:calc(${(li / n) * 100}% + 2px);right:auto;width:calc(${100 / n}% - 5px)"><time>${minLabel(st)}</time> ${esc(e.title)}</div>`; }).join("")}
       ${kids().flatMap((kd) => ["depose", "recupere"].map((kind) => { const c = careFor(kd, day, kind); if (!c || c.who !== p.id || c.time_min < h0 * 60 || c.time_min >= h1 * 60) return "";
         return `<div class="pkid" style="top:${(c.time_min - h0 * 60) * PX - 8}px;--c:${esc(kd.color)}" title="${kind === "depose" ? "Dépose" : "Récupère"} ${esc(kd.name)} à ${minLabel(c.time_min)}">${kind === "depose" ? "🎒" : "🚗"}${kids().length > 1 ? `<b>${esc(kd.name.charAt(0))}</b>` : ""}</div>`; })).join("")}
       ${bl.map((b) => { const [ic] = PLAN_KINDS[b.kind] || PLAN_KINDS.autre; const color = colorRule(b.label)?.color || p.color; // couleur choisie pour ce nom, sinon celle de la personne
         const st = Math.max(b.start_min, h0 * 60), en = Math.min(b.end_min, h1 * 60); if (en <= st) return "";
         const i = pos.get(b.id), n = nOf.get(b.id) || 1, top = Math.max((st - h0 * 60) * PX, laneBottom[i] || 0);
         const hh = Math.max(17, (en - h0 * 60) * PX - top); laneBottom[i] = top + hh;
-        return `<div class="pblock k-${esc(b.kind)} ${b.fromAgenda ? "from-ag" : ""} ${b.away ? "" : "home"} ${hh < 30 ? "thin" : ""} ${kidY.some((y) => y > top - 10 && y < top + hh + 10) ? "haskid" : ""} ${b.exception_of ? "exc" : ""} ${b.cancelled ? "cancel" : ""}" data-blk="${b.id}" title="${b.exception_of ? "Changement exceptionnel" : ""}" style="top:${top}px;height:${hh - 2}px;left:${(i / n) * 100}%;width:calc(${100 / n}% - 3px);--c:${color}">
+        return `<div class="pblock k-${esc(b.kind)} ${b.fromAgenda ? "from-ag" : ""} ${b.away ? "" : "home"} ${hh < 30 ? "thin" : ""} ${b.label.length > 13 ? "long" : ""} ${kidY.some((y) => y > top - 10 && y < top + hh + 10) ? "haskid" : ""} ${b.exception_of ? "exc" : ""} ${b.cancelled ? "cancel" : ""}" data-blk="${b.id}" title="${b.exception_of ? "Changement exceptionnel" : ""}" style="top:${top}px;${b.label.length > 13 ? "min-" : ""}height:${hh - 2}px;left:${(i / n) * 100}%;width:calc(${100 / n}% - 3px);--c:${color}">
           <b>${b.exception_of ? '<i class="exc-ic">⚡</i>' : ""}${b.cancelled ? "Annulé · " : `<time>${minLabel(b.start_min)}</time> `}<span class="kic">${ic}</span>${esc(b.label)}${hh < 30 && !b.cancelled ? ` <small>→ ${minLabel(b.end_min)}</small>` : ""}</b>${hh >= 30 && !b.cancelled ? `<small>→ ${minLabel(b.end_min)}${b.weekdays ? " · " + rythme(b.every_weeks) : b.exception_of ? " · exceptionnel" : ""}</small>` : ""}${hh >= 44 && b.note ? `<small>${esc(b.note)}</small>` : ""}</div>`; }).join("")}
     </div>`;
   };
@@ -5539,6 +5540,7 @@ window.NousDeux = { S, get api() { return api; }, dayRecapSheet }; // pratique p
 /* ------------------------------------------------------------------ */
 // À chaque nouvelle version : ajouter une entrée EN HAUT de cette liste.
 const CHANGELOG = [
+  ["4.19.0", "7 déc.", ["Plus aucune phrase coupée : accueil, cartes Toi / Cécile, planning, récap, listes — les textes passent à la ligne au lieu de finir par « … »"]],
   ["4.18.2", "7 déc.", ["☀️ Fenêtre « Ma journée » refaite : en-tête, barre « qui est où » pour chacun, rendez-vous en frise, tâches et compteurs"]],
   ["4.18.1", "7 déc.", ["☀️ Nouvelle icône « Résumé du jour » sur l'accueil : rouvre la fenêtre de la journée quand tu veux"]],
   ["4.18.0", "7 déc.", ["☀️ Ma journée : à la première ouverture du jour, une petite fenêtre résume l'essentiel (planning, enfants, rendez-vous, tâches, courses, nuit)"]],
@@ -5660,7 +5662,7 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "4.18.2";
+const APP_VERSION = "4.19.0";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;
