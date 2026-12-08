@@ -1,0 +1,59 @@
+# =====================================================================
+#  NousDeux — fabrication automatique de app.js
+#  À chaque envoi sur GitHub qui touche le dossier src/ :
+#   1. fabrique app.js à partir des fichiers de src/
+#   2. lance les tests de fumée (19 pages × 2 téléphones)
+#   3. si tout est bon ET que app.js a changé, l'enregistre sur GitHub
+#      (ton téléphone reçoit alors la nouvelle version)
+#  Si un test échoue, rien n'est publié : l'onglet « Actions » de GitHub montre pourquoi.
+#  Permet de travailler sans aucun dossier sur le PC : il suffit de modifier src/.
+# =====================================================================
+name: Fabriquer app.js
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "scripts/build.py"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: construire-app
+  cancel-in-progress: false
+
+jobs:
+  construire:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 1. Fabriquer app.js
+        run: python3 scripts/build.py
+
+      - name: 2. Préparer les tests
+        run: |
+          pip install playwright
+          playwright install --with-deps chromium
+
+      - name: 3. Tests de fumée
+        run: python3 tests/smoke.py
+
+      - name: 4. Enregistrer app.js s'il a changé
+        run: |
+          if git diff --quiet -- app.js; then
+            echo "app.js est déjà à jour : rien à enregistrer."
+          else
+            git config user.name "Robot NousDeux"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add app.js
+            git commit -m "Robot : app.js fabriqué à partir de src/"
+            git push
+          fi

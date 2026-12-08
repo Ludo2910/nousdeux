@@ -60,3 +60,7 @@ Dis-le et pose **une** question à Ludovic plutôt que d'inventer. Pour tout cha
 
 ## 8. Pour aller plus loin
 `docs/ARCHITECTURE.md` · `docs/RECETTES.md` (comment faire les demandes courantes pas à pas) · `docs/BASE-DE-DONNEES.md` · `docs/PIEGES.md` (erreurs déjà faites, à ne pas refaire).
+
+## Travailler sans dossier local (GitHub seul)
+
+Un robot GitHub (`.github/workflows/construire-app.yml`) fabrique `app.js` et lance `tests/smoke.py` à chaque envoi qui touche `src/`. Si tu n'as pas de dossier sur le PC : modifie seulement `src/` (et `style.css`), puis change la version aux 3 endroits et ajoute l'entrée du CHANGELOG. Ne touche pas à `app.js`. Regarde ensuite l'onglet Actions du dépôt : s'il est vert, `app.js` est mis à jour tout seul ; s'il est rouge, rien n'est publié, corrige `src/`.
