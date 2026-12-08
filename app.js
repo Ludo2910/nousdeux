@@ -5540,6 +5540,7 @@ window.NousDeux = { S, get api() { return api; }, dayRecapSheet }; // pratique p
 /* ------------------------------------------------------------------ */
 // À chaque nouvelle version : ajouter une entrée EN HAUT de cette liste.
 const CHANGELOG = [
+  ["4.19.1", "8 déc.", ["Petite vérification technique, rien ne change pour vous."]],
   ["4.19.0", "7 déc.", ["Plus aucune phrase coupée : accueil, cartes Toi / Cécile, planning, récap, listes — les textes passent à la ligne au lieu de finir par « … »"]],
   ["4.18.2", "7 déc.", ["☀️ Fenêtre « Ma journée » refaite : en-tête, barre « qui est où » pour chacun, rendez-vous en frise, tâches et compteurs"]],
   ["4.18.1", "7 déc.", ["☀️ Nouvelle icône « Résumé du jour » sur l'accueil : rouvre la fenêtre de la journée quand tu veux"]],
@@ -5662,7 +5663,7 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "4.19.0";
+const APP_VERSION = "4.19.1";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;

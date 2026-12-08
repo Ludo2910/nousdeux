@@ -64,3 +64,5 @@ Dis-le et pose **une** question à Ludovic plutôt que d'inventer. Pour tout cha
 ## Travailler sans dossier local (GitHub seul)
 
 Un robot GitHub (`.github/workflows/construire-app.yml`) fabrique `app.js` et lance `tests/smoke.py` à chaque envoi qui touche `src/`. Si tu n'as pas de dossier sur le PC : modifie seulement `src/` (et `style.css`), puis change la version aux 3 endroits et ajoute l'entrée du CHANGELOG. Ne touche pas à `app.js`. Regarde ensuite l'onglet Actions du dépôt : s'il est vert, `app.js` est mis à jour tout seul ; s'il est rouge, rien n'est publié, corrige `src/`.
+
+**Pièges vus en pratique (IA locale) :** ne réécris jamais un fichier de `src/` en entier à la main : change seulement les lignes voulues. N'ajoute aucune fonction « pour réparer » (comme `whatsNew`) sans avoir lu le fichier : les fonctions existent déjà. Si le robot échoue, ne tente pas plusieurs corrections à la suite : relis le dernier fichier modifié et compare avec la version d'avant (`git diff` ou l'historique GitHub).
