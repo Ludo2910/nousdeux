@@ -3,6 +3,7 @@
 /* ------------------------------------------------------------------ */
 // À chaque nouvelle version : ajouter une entrée EN HAUT de cette liste.
 const CHANGELOG = [
+  ["4.19.1", "8 déc.", ["Petite vérification technique, rien ne change pour vous."]],
   ["4.19.0", "7 déc.", ["Plus aucune phrase coupée : accueil, cartes Toi / Cécile, planning, récap, listes — les textes passent à la ligne au lieu de finir par « … »"]],
   ["4.18.2", "7 déc.", ["☀️ Fenêtre « Ma journée » refaite : en-tête, barre « qui est où » pour chacun, rendez-vous en frise, tâches et compteurs"]],
   ["4.18.1", "7 déc.", ["☀️ Nouvelle icône « Résumé du jour » sur l'accueil : rouvre la fenêtre de la journée quand tu veux"]],
@@ -35,14 +36,3 @@ function whatsNewSheet(since = null) {
     <div class="wn">${list.map(([v, d, items]) => `<div class="wn-v"><div class="wn-h"><b>Version ${esc(v)}</b><small>${esc(d)}</small></div><ul>${items.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>`).join("")}</div>
     <button class="btn" type="button" id="wn-ok">${since ? "Super !" : "Fermer"}</button>`, (r) => { $("#wn-ok", r).onclick = closeSheet; });
 }
-function whatsNew(tries = 0) {
-  if (DEMO) return;
-  const seen = store.get(SEEN_KEY, null);
-  if (seen === APP_VERSION) return;
-  // pas pendant le chargement, ni par-dessus une fenêtre déjà ouverte
-  if (!S.me || $("#sheet-root")?.children.length || document.visibilityState !== "visible") { if (tries < 40) setTimeout(() => whatsNew(tries + 1), 1500); return; }
-  store.set(SEEN_KEY, APP_VERSION);
-  whatsNewSheet(seen || "4.12.0");
-}
-setTimeout(whatsNew, 2500);
-
