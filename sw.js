@@ -1,5 +1,5 @@
 // NousDeux — service worker : l'appli s'ouvre même sans réseau
-const VERSION = "nousdeux-v4.19.0";
+const VERSION = "nousdeux-v4.19.1";
 const SHELL = ["./", "index.html", "style.css", "app.js", "config.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/badge-96.png", "icons/favicon-64.png", "icons/apple-touch-icon.png"];
 
 self.addEventListener("install", (e) => {
@@ -47,7 +47,7 @@ async function showStyled(d) {
   // v4.5 : le récap de la semaine ouvre sa page ; enfants / santé ont leur icône
   const byTag = { bar_chart: ["matin", "recap"], baby: ["enfants", "enfants"], syringe: ["sante", "sante"] }[d.tag];
   if (byTag) { d.kind = byTag[0]; d.page = byTag[1]; }
-  // v4.6 : « l'autre a ajouté… » (recette, santé, liste…) : étiquette pg_<page>
+  // v4.6 : « l'autre a ajouté » (recette, santé, liste…) : étiquette pg_<page>
   if (d.tag && d.tag.startsWith("pg_")) { d.kind = "ajouts"; d.page = d.tag.slice(3); }
   const kind = KINDS.includes(d.kind) ? d.kind : "test";
   let title = d.title || "NousDeux";
