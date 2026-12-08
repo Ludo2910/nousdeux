@@ -40,7 +40,7 @@ function whatsNew(tries = 0) {
   const seen = store.get(SEEN_KEY, null);
   if (seen === APP_VERSION) return;
   // pas pendant le chargement, ni par-dessus une fenêtre déjà ouverte
-  if (!S.me || #sheet-root?.children.length || document.visibilityState !== "visible") { if (tries < 40) setTimeout(() => whatsNew(tries + 1), 1500); return; }
+  if (!S.me || $("#sheet-root")?.children.length || document.visibilityState !== "visible") { if (tries < 40) setTimeout(() => whatsNew(tries + 1), 1500); return; }
   store.set(SEEN_KEY, APP_VERSION);
   whatsNewSheet(seen || "4.12.0");
 }
