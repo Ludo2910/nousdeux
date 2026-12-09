@@ -3,6 +3,7 @@
 /* ------------------------------------------------------------------ */
 // À chaque nouvelle version : ajouter une entrée EN HAUT de cette liste.
 const CHANGELOG = [
+  ["4.20.0", "9 déc.", ["🕒 Planning : tu peux maintenant modifier le planning de l'autre (ajouter, changer, supprimer un créneau, ou un changement exceptionnel). La personne concernée est prévenue."]],
   ["4.19.1", "8 déc.", ["Petite vérification technique, rien ne change pour vous."]],
   ["4.19.0", "7 déc.", ["Plus aucune phrase coupée : accueil, cartes Toi / Cécile, planning, récap, listes — les textes passent à la ligne au lieu de finir par « … »"]],
   ["4.18.2", "7 déc.", ["☀️ Fenêtre « Ma journée » refaite : en-tête, barre « qui est où » pour chacun, rendez-vous en frise, tâches et compteurs"]],

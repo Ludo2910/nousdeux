@@ -189,7 +189,7 @@ function makeDemoBackend() {
       if (t === "child_log" && r.kind === "medoc") notify(others(db.me), `💊 ${r.title || "Médicament"} donné à ${db.children.find((c) => c.id === r.child_id)?.name || ""}`, `À ${new Date(r.at).getHours()}h${pad(new Date(r.at).getMinutes())} par ${name(db.me)}`, "enfants");
       if (t === "wishes" && !r.private_to) log("💡", `a ajouté l'envie « ${r.title} »`);
       if (t === "vault_items") log("🗂️", `a ajouté « ${r.title} » au coffre`);
-      if (t === "schedule_blocks") { log("🕒", `a ajouté à son planning : ${r.label} ${minLabel(r.start_min)}–${minLabel(r.end_min)}`); notify(others(db.me), `🕒 ${r.label}`, `${minLabel(r.start_min)}–${minLabel(r.end_min)} · planning de ${name(db.me)}`, "planning"); }
+      if (t === "schedule_blocks") { const own = r.profile_id === db.me; log("🕒", `a ajouté ${own ? "à son planning" : "au planning de " + name(r.profile_id)} : ${r.label} ${minLabel(r.start_min)}–${minLabel(r.end_min)}`); notify(others(db.me), `🕒 ${r.label}`, `${minLabel(r.start_min)}–${minLabel(r.end_min)} · ${own ? "planning de " + name(db.me) : "ajouté à ton planning par " + name(db.me)}`, "planning"); }
       save(); emit(t); emit("activity");
       if (t === "shopping_items") notify(others(db.me), `🛒 ${r.name}${r.qty ? ` (${r.qty})` : ""}`, `Ajouté par ${name(db.me)}`, "courses");
       if (t === "events") notify(others(db.me), `📅 ${r.title}`, `Ajouté par ${name(db.me)}`, "agenda");

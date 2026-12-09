@@ -160,7 +160,7 @@ function viewPlanning() {
     <div class="plegend">${people.map((p) => `<span><i style="background:${esc(p.color)}"></i><b>${esc(p.id === S.me.id ? "Moi" : p.display_name)}</b></span>`).join("")}<span><i class="ev"></i>📅 Agenda</span></div>
     <div class="plegend kinds">${Object.values(PLAN_KINDS).map(([ic, l]) => `<span>${ic} ${l.split(" (")[0]}</span>`).join("")}<p class="plegend-note">Plus clair = trajet ou à la maison · fond pâle + barre = activité de l'agenda · ⚡ = changement</p></div>
     <div class="switch"><span>Afficher aussi la nuit (0h – 6h)</span><input type="checkbox" id="p-night" ${h0 === 0 ? "checked" : ""}></div>
-    <p class="hint">Touche ta colonne à l'heure voulue pour ajouter un créneau (par 15 min). Les créneaux « absent » comptent pour les heures de départ et de retour. ${S.partner ? `Le planning de ${esc(S.partner.display_name)} se modifie depuis son téléphone.` : ""}</p>`;
+    <p class="hint">Touche une colonne à l'heure voulue pour ajouter un créneau (par 15 min). Tu peux aussi modifier le planning de ${S.partner ? esc(S.partner.display_name) : "l'autre"} : elle ou il est prévenu(e). Les créneaux « absent » comptent pour les heures de départ et de retour.</p>`;
   return {
     html, fab: () => blockSheet(null, { date: day }),
     mount(root) {
@@ -170,12 +170,12 @@ function viewPlanning() {
       $("#p-night", root).onchange = (e) => { store.set("nousdeux-plan-plage", e.target.checked ? "tout" : "jour"); render(); };
       $$(".pcol", root).forEach((c) => (c.onclick = (e) => {
         const blk = e.target.closest("[data-blk]");
-        if (c.dataset.col !== S.me.id) { if (blk) toast(`C'est le planning de ${S.partner?.display_name || "l'autre"} : il se modifie depuis son téléphone.`); return; }
+        const who = c.dataset.col;
         if (blk && blk.dataset.blk.startsWith("ev:")) { const ab = [...dayBlocks(S.me.id, day), ...(S.partner ? dayBlocks(S.partner.id, day) : [])].find((b) => b.id === blk.dataset.blk); if (ab) return ab.ev.ext ? extSheet(ab.ev) : eventSheet(ab.ev); }
-        if (blk) { const bb = S.schedule_blocks.find((b) => b.id === blk.dataset.blk); return bb?.exception_of ? excSheet(day, bb) : blockSheet(bb, { date: day }); }
+        if (blk) { const bb = S.schedule_blocks.find((b) => b.id === blk.dataset.blk); return bb?.exception_of ? excSheet(day, bb) : blockSheet(bb, { date: day, who }); }
         const y = e.clientY - c.getBoundingClientRect().top;
         const start = Math.min(1425, h0 * 60 + Math.floor(y / PX / 15) * 15);
-        blockSheet(null, { date: day, start });
+        blockSheet(null, { date: day, start, who });
       }));
       // se placer sur l'heure actuelle (ou 7h)
       if (S.planZoom && !render.planScrolled) { render.planScrolled = true; const target = $(".pnow", root) || null; const y = target ? target.getBoundingClientRect().top + window.scrollY - 220 : 0; if (y > 0) setTimeout(() => window.scrollTo(0, y), 30); }
@@ -190,7 +190,12 @@ function bindPlanCommon(root) {
   $("#pw-next", root).onclick = () => { S.planDay = addDays(S.planDay, 7); render(); };
 }
 
+/* v4.20 : chacun peut modifier le planning de l'autre → « owner() » = la personne dont on modifie le planning */
+let planOwner = null;
+const owner = () => planOwner || S.me.id;
+const ownerIsMe = () => owner() === S.me.id;
 function blockSheet(b, ctx = {}) {
+  planOwner = b?.profile_id || ctx.who || S.me.id;
   const isNew = !b;
   const date = ctx.date || S.planDay;
   const start = b ? b.start_min : ctx.start ?? 8 * 60;
@@ -226,7 +231,7 @@ function blockSheet(b, ctx = {}) {
         const r0 = ex ? (ex.on_date ? 0 : ex.every_weeks || 1) : (b?.weekdays ? b.every_weeks || 1 : 0);
         const d0 = new Set((ex?.weekdays || b?.weekdays || [date.getDay()]).map(Number));
         const a0 = ex?.anchor_date || b?.anchor_date || ymd(mondayOf(date));
-        return `<div class="kc-item"><div class="kc-row"><label class="kc-l"><input type="checkbox" data-kc="${key}" ${ex ? "checked" : ""}><span>${kind === "depose" ? "🎒 Je dépose" : "🚗 Je récupère"} <b>${esc(kd.name)}</b></span></label><select data-kt="${key}" ${ex ? "" : "disabled"}>${opts(Math.round(t / 15) * 15, 0, 1425)}</select></div>
+        return `<div class="kc-item"><div class="kc-row"><label class="kc-l"><input type="checkbox" data-kc="${key}" ${ex ? "checked" : ""}><span>${(ownerIsMe() ? (kind === "depose" ? "🎒 Je dépose" : "🚗 Je récupère") : `${kind === "depose" ? "🎒" : "🚗"} ${esc(personName(owner()))} ${kind === "depose" ? "dépose" : "récupère"}`)} <b>${esc(kd.name)}</b></span></label><select data-kt="${key}" ${ex ? "" : "disabled"}>${opts(Math.round(t / 15) * 15, 0, 1425)}</select></div>
           <div class="kc-more" data-km="${key}" ${ex ? "" : "hidden"}>
             <select data-kr="${key}">${KC_RYTHMES.map(([v, l]) => `<option value="${v}" ${v === r0 ? "selected" : ""}>${v ? l : `Seulement le ${esc(new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "short" }).format(b?.on_date ? dateFromYMD(b.on_date) : date))}`}</option>`).join("")}</select>
             <div class="wdays sm" data-kw="${key}" ${r0 ? "" : "hidden"}>${JOURS_ORDRE.map((d) => `<button type="button" data-d="${d}" class="${d0.has(d) ? "on" : ""}">${JOURS_COURTS[d]}</button>`).join("")}</div>
@@ -309,7 +314,7 @@ function blockSheet(b, ctx = {}) {
       closeSheet();
       blockCare.touched = {};
       if (kidsOnly) ;
-      else if (isNew) await safe(() => api.insert("schedule_blocks", { household_id: S.household.id, profile_id: S.me.id, skip_dates: [], ...row }), "🕒 Créneau ajouté");
+      else if (isNew) await safe(() => api.insert("schedule_blocks", { household_id: S.household.id, profile_id: owner(), skip_dates: [], ...row }), ownerIsMe() ? "🕒 Créneau ajouté" : `🕒 Ajouté au planning de ${personName(owner())}`);
       else await safe(() => api.update("schedule_blocks", b.id, row), "Enregistré");
       // dépose / récupère les enfants : enregistré dans la garde (et l'autre est prévenu)
       for (const c of care) {
@@ -331,10 +336,11 @@ function blockSheet(b, ctx = {}) {
 }
 
 /* v4.3 : changement exceptionnel (« mardi je finis à 15h au lieu de 17h30 ») */
-function excSheet(date, ex = null) {
+function excSheet(date, ex = null, who = null) {
+  planOwner = ex?.profile_id || who || S.me.id;
   let day = ex ? dateFromYMD(ex.on_date) : date;
   const opts = (sel, from, to) => { let h = ""; for (let m = from; m <= to; m += 15) h += `<option value="${m}" ${m === sel ? "selected" : ""}>${m === 1440 ? "24:00 (minuit)" : minTime(m)}</option>`; return h; };
-  const habit = (d) => (S.schedule_blocks || []).filter((b) => b.profile_id === S.me.id && b.weekdays && !b.exception_of && b.weekdays.map(Number).includes(d.getDay())).sort((a, b) => a.start_min - b.start_min);
+  const habit = (d) => (S.schedule_blocks || []).filter((b) => b.profile_id === owner() && b.weekdays && !b.exception_of && b.weekdays.map(Number).includes(d.getDay())).sort((a, b) => a.start_min - b.start_min);
   const paint = (r) => {
     const list = ex ? [S.schedule_blocks.find((b) => b.id === ex.exception_of)].filter(Boolean) : habit(day);
     // par défaut : le créneau principal du jour (le plus long, hors trajets)
@@ -357,7 +363,7 @@ function excSheet(date, ex = null) {
     $$("[data-pk]", r).forEach((b) => (b.onclick = () => { r.dataset.pick = b.dataset.pk; paint(r); }));
     $('.seg[data-seg="exk"]', r)?.addEventListener("change", () => ($("#ex-hours", r).style.display = segVal(r, "exk") === "annule" ? "none" : ""));
     $$("[data-end]", r).forEach((b) => (b.onclick = () => { $("#ex-en", r).value = String(Math.max(15, Math.min(1440, +b.dataset.end))); $$("[data-end]", r).forEach((x) => x.classList.toggle("on", x === b)); }));
-    $("#ex-new", r)?.addEventListener("click", () => { closeSheet(); setTimeout(() => blockSheet(null, { date: day }), 220); });
+    $("#ex-new", r)?.addEventListener("click", () => { closeSheet(); setTimeout(() => blockSheet(null, { date: day, who: owner() }), 220); });
     $("#ex-save", r)?.addEventListener("click", async () => {
       const cancelled = segVal(r, "exk") === "annule";
       const st = cancelled ? orig.start_min : +$("#ex-st", r).value, en = cancelled ? orig.end_min : +$("#ex-en", r).value;
@@ -372,15 +378,15 @@ function excSheet(date, ex = null) {
         const shift = t.start_min === orig.end_min ? en - orig.end_min : st - orig.start_min;
         if (!cancelled && !shift) continue;
         await api.update("schedule_blocks", t.id, { skip_dates: [...(t.skip_dates || []), d] });
-        await api.insert("schedule_blocks", { household_id: S.household.id, profile_id: S.me.id, kind: t.kind, label: t.label, away: cancelled ? false : t.away,
+        await api.insert("schedule_blocks", { household_id: S.household.id, profile_id: owner(), kind: t.kind, label: t.label, away: cancelled ? false : t.away,
           start_min: Math.max(0, t.start_min + (cancelled ? 0 : shift)), end_min: Math.min(1440, t.end_min + (cancelled ? 0 : shift)), weekdays: null, on_date: d, skip_dates: [], exception_of: t.id, cancelled, note: null });
       }
-      await safe(() => api.insert("schedule_blocks", { household_id: S.household.id, profile_id: S.me.id, kind: orig.kind, label: orig.label, away: cancelled ? false : orig.away,
+      await safe(() => api.insert("schedule_blocks", { household_id: S.household.id, profile_id: owner(), kind: orig.kind, label: orig.label, away: cancelled ? false : orig.away,
         start_min: st, end_min: en, weekdays: null, on_date: d, skip_dates: [], exception_of: orig.id, cancelled, note }), S.partner ? `⚡ Changement enregistré · ${S.partner.display_name} est prévenu(e)` : "⚡ Changement enregistré");
     });
     $("#ex-undo", r)?.addEventListener("click", async () => {
       const d = ymd(day); closeSheet();
-      const linked = (S.schedule_blocks || []).filter((b) => b.on_date === d && b.exception_of && b.kind === "trajet" && b.profile_id === S.me.id);
+      const linked = (S.schedule_blocks || []).filter((b) => b.on_date === d && b.exception_of && b.kind === "trajet" && b.profile_id === owner());
       for (const x of [ex, ...linked]) {
         await api.remove("schedule_blocks", x.id);
         const o = S.schedule_blocks.find((b) => b.id === x.exception_of);
@@ -389,11 +395,14 @@ function excSheet(date, ex = null) {
       toast("Retour à l'habituel");
     });
   };
+  const whoChips = () => S.partner && !ex ? `<label class="f">Pour qui ?</label><div class="chips" id="ex-who">${[S.me, S.partner].map((m) => `<button type="button" data-xw="${m.id}" class="${m.id === owner() ? "on" : ""}">${esc(m.id === S.me.id ? "Moi" : m.display_name)}</button>`).join("")}</div>` : "";
   openSheet(`<h3>⚡ Changement exceptionnel</h3>
+    ${whoChips()}
     <label class="f">Quel jour ?</label><input type="date" id="ex-day" value="${ymd(day)}" ${ex ? "disabled" : ""}>
     <div id="ex-body"></div>`, (r) => {
     $("#ex-day", r).onchange = (e) => { if (!e.target.value) return; day = dateFromYMD(e.target.value); delete r.dataset.pick; paint(r); };
     paint(r);
+    $$("[data-xw]", r).forEach((b) => (b.onclick = () => { planOwner = b.dataset.xw; $$("[data-xw]", r).forEach((x) => x.classList.toggle("on", x === b)); delete r.dataset.pick; paint(r); }));
   });
 }
 
@@ -401,7 +410,7 @@ function excSheet(date, ex = null) {
 const KC_RYTHMES = [[0, "Ce jour seulement"], [1, "🔁 Chaque semaine"], [2, "Une semaine sur deux"], [3, "Toutes les 3 semaines"], [4, "Toutes les 4 semaines"]];
 const sameSet = (a, b) => { const x = (a || []).map(Number).sort().join(), y = (b || []).map(Number).sort().join(); return x === y; };
 function blockCare(kd, kind, b, date) {
-  const mine = (S.child_care || []).filter((c) => c.child_id === kd.id && c.kind === kind && c.who === S.me.id);
+  const mine = (S.child_care || []).filter((c) => c.child_id === kd.id && c.kind === kind && c.who === owner());
   const d = b?.on_date || ymd(date), dow = (b?.on_date ? dateFromYMD(b.on_date) : date).getDay();
   const days = b?.weekdays ? b.weekdays.map(Number) : [dow];
   // d'abord la garde ponctuelle de ce jour, puis une garde régulière qui tombe sur un des jours du créneau
@@ -418,7 +427,7 @@ async function dropCareRow(c, keepOut) {
 async function setCare(kd, kind, time, days, onDate, every = 1, anchor = null) {
   if (days && every > 1) {
     // une semaine sur deux : on ne touche pas à la garde habituelle de l'autre, elle reprend les autres semaines
-    return api.insert("child_care", { household_id: S.household.id, child_id: kd.id, kind, who: S.me.id, time_min: time, on_date: null, weekdays: days, place: null, every_weeks: every, anchor_date: anchor });
+    return api.insert("child_care", { household_id: S.household.id, child_id: kd.id, kind, who: owner(), time_min: time, on_date: null, weekdays: days, place: null, every_weeks: every, anchor_date: anchor });
   }
   if (days) {
     // ces jours-là, c'est moi : on retire ces jours des autres lignes habituelles
@@ -426,15 +435,15 @@ async function setCare(kd, kind, time, days, onDate, every = 1, anchor = null) {
       const rest = c.weekdays.map(Number).filter((d) => !days.includes(d));
       if (rest.length) await api.update("child_care", c.id, { weekdays: rest }); else await api.remove("child_care", c.id);
     }
-    await api.insert("child_care", { household_id: S.household.id, child_id: kd.id, kind, who: S.me.id, time_min: time, on_date: null, weekdays: days, place: null });
+    await api.insert("child_care", { household_id: S.household.id, child_id: kd.id, kind, who: owner(), time_min: time, on_date: null, weekdays: days, place: null });
   } else {
     const one = (S.child_care || []).find((c) => c.child_id === kd.id && c.kind === kind && c.on_date === onDate);
-    if (one) await api.update("child_care", one.id, { who: S.me.id, time_min: time });
-    else await api.insert("child_care", { household_id: S.household.id, child_id: kd.id, kind, who: S.me.id, time_min: time, on_date: onDate, weekdays: null, place: null });
+    if (one) await api.update("child_care", one.id, { who: owner(), time_min: time });
+    else await api.insert("child_care", { household_id: S.household.id, child_id: kd.id, kind, who: owner(), time_min: time, on_date: onDate, weekdays: null, place: null });
   }
 }
 async function dropCare(kd, kind, days, onDate) {
-  const mine = (S.child_care || []).filter((c) => c.child_id === kd.id && c.kind === kind && c.who === S.me.id);
+  const mine = (S.child_care || []).filter((c) => c.child_id === kd.id && c.kind === kind && c.who === owner());
   if (days) {
     for (const c of mine.filter((c) => !c.on_date && (c.weekdays || []).some((d) => days.includes(Number(d))))) {
       const rest = c.weekdays.map(Number).filter((d) => !days.includes(d));
