@@ -9,6 +9,7 @@ async function start() {
   S.me = await api.profile();
   S.household = await api.household();
   await loadAll();
+  S.ready = true; // les données sont chargées : la fenêtre « Ma journée » peut s'ouvrir
   api.subscribe();
   api.registerProject?.();
   render();

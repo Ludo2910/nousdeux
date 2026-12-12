@@ -64,7 +64,7 @@ function dayRecap(tries = 0) {
   if (DEMO) return;
   const k = ymd(new Date());
   if (store.get(DAY_KEY, null) === k) return;
-  if (!S.me || $("#sheet-root")?.children.length || document.visibilityState !== "visible") { if (tries < 40) setTimeout(() => dayRecap(tries + 1), 1500); return; }
+  if (!S.me || !S.ready || $("#sheet-root")?.children.length || document.visibilityState !== "visible") { if (tries < 40) setTimeout(() => dayRecap(tries + 1), 1500); return; }
   store.set(DAY_KEY, k);
   dayRecapSheet();
 }

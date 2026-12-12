@@ -5481,6 +5481,7 @@ async function start() {
   S.me = await api.profile();
   S.household = await api.household();
   await loadAll();
+  S.ready = true; // les données sont chargées : la fenêtre « Ma journée » peut s'ouvrir
   api.subscribe();
   api.registerProject?.();
   render();
@@ -5549,6 +5550,7 @@ window.NousDeux = { S, get api() { return api; }, dayRecapSheet }; // pratique p
 /* ------------------------------------------------------------------ */
 // À chaque nouvelle version : ajouter une entrée EN HAUT de cette liste.
 const CHANGELOG = [
+  ["4.20.1", "12 déc.", ["☀️ Ma journée : la fenêtre attend maintenant que tes rendez-vous, tâches et courses soient chargés avant de s'ouvrir (avant, elle pouvait afficher « rien de prévu » à tort)."]],
   ["4.20.0", "9 déc.", ["🕒 Planning : tu peux maintenant modifier le planning de l'autre (ajouter, changer, supprimer un créneau, ou un changement exceptionnel). La personne concernée est prévenue."]],
   ["4.19.1", "8 déc.", ["Petite vérification technique, rien ne change pour vous."]],
   ["4.19.0", "7 déc.", ["Plus aucune phrase coupée : accueil, cartes Toi / Cécile, planning, récap, listes — les textes passent à la ligne au lieu de finir par « … »"]],
@@ -5660,7 +5662,7 @@ function dayRecap(tries = 0) {
   if (DEMO) return;
   const k = ymd(new Date());
   if (store.get(DAY_KEY, null) === k) return;
-  if (!S.me || $("#sheet-root")?.children.length || document.visibilityState !== "visible") { if (tries < 40) setTimeout(() => dayRecap(tries + 1), 1500); return; }
+  if (!S.me || !S.ready || $("#sheet-root")?.children.length || document.visibilityState !== "visible") { if (tries < 40) setTimeout(() => dayRecap(tries + 1), 1500); return; }
   store.set(DAY_KEY, k);
   dayRecapSheet();
 }
@@ -5673,7 +5675,7 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 // Quand une nouvelle version est envoyée sur GitHub, chaque téléphone la
 // détecte (à l'ouverture, au retour dans l'appli, et toutes les 30 min)
 // et se recharge tout seul, au bon moment.
-const APP_VERSION = "4.20.0";
+const APP_VERSION = "4.20.1";
 let updateReady = false;
 async function checkUpdate() {
   if (DEMO || !location.protocol.startsWith("http")) return;
